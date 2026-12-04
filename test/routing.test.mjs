@@ -56,3 +56,11 @@ test('blocked direct connections take a short diagonal detour',()=>{
  const length=segments(route).reduce((sum,[a,b])=>sum+Math.hypot(a.x-b.x,a.y-b.y),0);
  assert.ok(length<560,`Unnecessary detour: ${length}`);
 });
+
+test('identical node centers produce finite distinct ports',()=>{
+ const rects=['a','b'].map(id=>({id,x:0,y:0,width:84,height:84,circular:true}));
+ const [route]=routeConnections({edges:[{from:'a',to:'b'}]},rects);
+ assert.ok(route.points.every(point=>Number.isFinite(point.x)&&Number.isFinite(point.y)));
+ assert.notDeepEqual(route.start,route.end);
+ assert.doesNotMatch(route.path,/NaN|Infinity/);
+});

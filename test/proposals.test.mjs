@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProposal, approveProposal, validateProposal, proposalBoard} from '../public/proposals.js';
+import {createProposal, approveProposal, installProposal, validateProposal, proposalBoard} from '../public/proposals.js';
 import {assistantResponse} from '../src/assistant.mjs';
-import {validateWorkspace} from '../src/repository.mjs';
+import {prepareSave,validateWorkspace} from '../src/repository.mjs';
 import {seed} from '../src/seed.mjs';
 
 function setup() {
@@ -60,4 +60,29 @@ test('chat navigation works without an AI call, and model navigation ids are ver
   const response=await assistantResponse(workspace,{boardId:workspace.rootRoadmapId,message:'Open Linear algebra',intent:'chat'},()=>{throw new Error('Unexpected model call');});
   assert.equal(response.boardId,'linear');
   await assert.rejects(assistantResponse(workspace,{boardId:'linear',message:'Navigate somewhere',intent:'chat'},async()=>JSON.stringify({action:'navigate',boardId:'unknown',message:'Opened'})),/unknown subject/);
+});
+
+test('proposal installs once at its base revision, and unrelated saves and imports make it stale',()=>{
+  const {workspace,makeId,result}=setup();
+  const draft=createProposal(workspace,'linear','Learn vectors',result,makeId);
+  const newer={...workspace,revision:1};
+  assert.throws(()=>installProposal(newer,draft),/changed/);
+  const installed=prepareSave(installProposal(workspace,draft),0);
+  assert.equal(installed.proposals[0].baseRevision,0);
+  assert.equal(installed.proposals[0].reviewRevision,1);
+  assert.equal(approveProposal(installed,draft.id).proposals.length,0);
+  const later=prepareSave(installed,1);
+  assert.throws(()=>approveProposal(later,draft.id),/stale/);
+  assert.throws(()=>approveProposal(prepareSave(installed,0,{replace:true}),draft.id),/stale/);
+});
+
+test('model navigation requires a navigation request and proposals require draft intent and the selected board',async()=>{
+  const {workspace,result}=setup();
+  const chat={boardId:'linear',message:'A brief question',intent:'chat'};
+  await assert.rejects(assistantResponse(workspace,chat,async()=>JSON.stringify({action:'navigate',boardId:'linear',message:'Jump'})),/outside/);
+  await assert.rejects(assistantResponse(workspace,chat,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'})),/outside/);
+  const generate={...chat,intent:'generate'};
+  await assert.rejects(assistantResponse(workspace,generate,async()=>JSON.stringify({...result,action:'propose',boardId:workspace.rootRoadmapId,message:'Draft'})),/wrong subject/);
+  const response=await assistantResponse(workspace,generate,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'}));
+  assert.equal(response.proposal.baseRevision,workspace.revision);
 });

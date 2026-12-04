@@ -52,6 +52,7 @@ function conflictCost(a,b,c,d){
  return cross(a,b,c)*cross(a,b,d)<-1e-6&&cross(c,d,a)*cross(c,d,b)<-1e-6?18:0;
 }
 export function roundedRoute(points,radius=8){
+ points=points.filter((point,index)=>!index||distance(point,points[index-1])>1e-7);
  if(!points.length)return '';
  let path=`M${points[0].x},${points[0].y}`;
  for(let i=1;i<points.length-1;i++){
@@ -67,6 +68,7 @@ export function roundedRoute(points,radius=8){
 const centre=rect=>({x:rect.x+rect.width/2,y:rect.y+rect.height/2});
 function boundary(rect,towards){
  const c=centre(rect),dx=towards.x-c.x,dy=towards.y-c.y;
+ if(!dx&&!dy)return {x:c.x+rect.width/2,y:c.y};
  const scale=rect.circular?1/Math.hypot(dx/(rect.width/2),dy/(rect.height/2)):1/Math.max(Math.abs(dx)/(rect.width/2),Math.abs(dy)/(rect.height/2));
  return {x:c.x+dx*scale,y:c.y+dy*scale};
 }
@@ -79,6 +81,15 @@ export function routeConnections(board,rectangles){
  const ordered=board.edges.map((edge,index)=>({edge,index})).sort((a,b)=>distance(centre(rects.get(a.edge.from)),centre(rects.get(a.edge.to)))-distance(centre(rects.get(b.edge.from)),centre(rects.get(b.edge.to))));
  for(const {edge,index} of ordered){
   const source=rects.get(edge.from),target=rects.get(edge.to);
+  const start=centre(source),end=centre(target);
+  if(distance(start,end)<1e-7){
+   const right=Math.max(source.x+source.width,target.x+target.width)+18;
+   const top=Math.min(source.y,target.y)-18;
+   const path=[{x:source.x+source.width,y:start.y},{x:right,y:start.y},{x:right,y:top},{x:end.x,y:top},{x:end.x,y:target.y}];
+   for(let i=1;i<path.length;i++)reserved.push([path[i-1],path[i]]);
+   routes[index]={index,edge,start:path[0],end:path.at(-1),exit:path[0],entry:path.at(-1),points:path,path:roundedRoute(path)};
+   continue;
+  }
   const obstacles=rectangles.flatMap(rect=>[
    ...(rect.id===edge.from||rect.id===edge.to?[]:[{left:rect.x-14,right:rect.x+rect.width+14,top:rect.y-14,bottom:rect.y+rect.height+14}]),
    ...(rect.label?[rect.label]:[])

@@ -1,44 +1,37 @@
-# Atlas — local learning workspace
+# Atlas
 
-A first working prototype of a personal knowledge atlas. Node.js 22+; no package installation required.
+Atlas is a personal learning workspace with a nested roadmap canvas, topic notes and resources, reflections, and a Today view. Start with a learning goal, review a starter roadmap, and choose **Start learning** to save it and open the first activity. **New roadmap** is available from any board. You can also add tasks and subjects manually.
 
-## Run
+## Local development
+
+Use Node.js 22 or later. Run these commands in PowerShell to open Atlas on port 3002 with a disposable workspace and the built-in linear algebra example.
 
 ```powershell
-npm start
+npm ci
+$env:ATLAS_STORAGE = 'local'
+$env:ATLAS_WORKSPACE_FILE = Join-Path $env:TEMP ("atlas-" + [guid]::NewGuid() + ".json")
+node server.mjs
 ```
 
-Open http://localhost:3002. The server binds only to loopback. Port 3000's existing application is unaffected.
+Open [localhost:3002](http://localhost:3002). Set `PORT` before starting to use a different port. To keep a local workspace in `data/workspace.json`, omit `ATLAS_WORKSPACE_FILE`. The file is created on the first successful save. You can also copy the placeholder settings from [.env.example](.env.example) to a private `.env` and start with `npm start`. Set `ATLAS_STORAGE=local` explicitly for either command.
 
-## Included
+Local JSON mode serves one workspace on loopback. Cloud mode uses email/password accounts and one private workspace per Supabase account. New cloud accounts open the goal form. Without OpenAI settings, Atlas uses a clearly labeled, deterministic planning template. Connected AI supports starter generation, board-specific task drafts, and tutoring with the selected task’s saved context.
 
-- Two node types: tasks for learning/work and subjects that own another roadmap. Subjects can contain further subjects at any depth.
-- Draggable canvas nodes, background panning, zoom, fit-to-board, automatic layout, and visible prerequisite connections.
-- Breadcrumbs and a subject tree for navigation between the whole knowledge base and focused boards.
-- Search across all node titles, descriptions, notes, introductions, and resource titles, with each result's full subject path.
-- Editable introductions, objectives, and prerequisites. Cyclic prerequisites and subject containment cycles are rejected.
-- Separate task completion and understanding, recursive branch completion totals, and task moves that preserve notes and learning history. Moving a task removes its old board connections, as explained in the move dialog.
-- Notes, saved resource links, self-assessed understanding, reflection attempts, next-day review, and a Today view.
-- Reviewed starter roadmap creation without keys; optional real AI drafts and topic-aware tutoring.
-- Local file persistence with atomic replacement, revision checks, browser draft recovery, JSON export/import.
-- A populated linear algebra example to explore immediately. Its initial progress is demonstration data, not your assessment.
+## Backups and recovery
 
-## Optional AI
+Use **Settings → Export backup** to save a workspace before upgrades. A validated import replaces the workspace in one save and preserves existing topic links. The reader supports schema versions 1 and 2. Version 1 roadmaps are presented as subjects under the root. Use the backup UI to move local data into an account after setup.
 
-Copy `.env.example` to `.env`, enter `OPENAI_API_KEY` and an `OPENAI_MODEL` available to your account, then restart. Never commit `.env`. No key needs to be pasted into chat. Without both settings, the app offers a clearly labelled generic planning template; it does not pretend to generate a tailored AI curriculum. Connected AI sends the goal, or the selected topic/notes/resources and question, to OpenAI. Responses are general tutoring, not verified grading. Linked pages are not fetched.
+New placements have separate topic identities unless you explicitly link them. Linked placements share progress and review dates. Each placement keeps its own notes, resources, reflections, and arrows. Deletion is reversible from **Recently deleted** when the saved connections can be restored. Workspace Undo can restore the earlier board and its proposal together during the browser session.
 
-## Storage and migration
+Recovery copies are scoped to the browser tab and account. A copy based on the current revision can be recovered. For older copies, Atlas offers export or discard. Settings can export a draft from an older version of Atlas in local mode. Sign out of a shared browser when you finish.
 
-`data/workspace.json` is created on the first save. `src/repository.mjs` owns the `load()` and `save(workspace, expectedRevision)` contract. The frontend uses only `/api/workspace`; it has no filesystem or database credentials. `schemaVersion` handles export format evolution; `revision` protects against stale writes. Export backups before upgrades.
+## Verification
 
-Schema v2 introduces a root knowledge-base roadmap, `task` / `subject` node types, persisted node positions, and `childRoadmapId` on subjects. The shared domain module `public/model.js` validates ownership and ancestry. Each node belongs to one board, and each non-root board belongs to exactly one subject. Older v1 workspaces and imports are upgraded without removing task notes, resources, attempts, or prerequisite connections. Existing roadmaps appear as subjects under the root. A pre-upgrade backup of this workspace is stored at `data/workspace.before-nested-v2.json`.
+```powershell
+npm test
+npm run check
+npm run build
+npm run smoke
+```
 
-For a Supabase transition, implement the same repository contract on the server, introduce authenticated users and workspace memberships, and migrate private records to tables for roadmaps, sections/placements, topics, relations, sources, and attempts. Enforce ownership through RLS and server authentication. Perform the revision check plus write in one database transaction/RPC. Import the existing JSON through a one-time validated migration. Do not expose a service role key to the browser. The initial `workspaceId` is a migration boundary, not an authentication implementation.
-
-This prototype is a single-user local app. Public hosting requires authentication, access-control tests, per-user AI rate/cost limits, backups and database migration. Supabase is intentionally not connected yet and needs no credentials now.
-
-## Verification and limits
-
-`npm test` checks repository persistence, concurrent/stale writes, import validation, prerequisite cycles, lossless v1 migration, nested ancestry, recursive task totals, and invalid containment. UI is buildless HTML/CSS/JS. Browser checks covered nested subject creation, moving an existing task while preserving its notes, node dragging across reload, and global note search returning the correct nested context.
-
-The canvas grows with node positions within a bounded 20,000-unit coordinate space. Deletion/undo, moving whole subjects, shared task placements across boards, automatic grading, and full offline use remain future work. Live AI calls require credentials and have not been verified in this environment. Local operation requires no API keys.
+The build writes the static app to `dist/`. The smoke test starts a disposable loopback server and tests against synthetic data. See [DEPLOYMENT.md](DEPLOYMENT.md) for cloud setup, integration checks, and current limits.

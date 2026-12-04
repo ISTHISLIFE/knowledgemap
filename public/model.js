@@ -1,3 +1,5 @@
+import {safeId} from './validation.js';
+
 // Shared domain helpers. UI coordinates belong to a node, never to its learning history.
 export const boardIds = board => board.sections.flatMap(section => section.topicIds);
 
@@ -55,6 +57,28 @@ export function questLayoutPositions(board) {
   return treeLayoutPositions(board);
 }
 
+const touches = (edge,id) => edge.from === id || edge.to === id;
+
+export function moveTask(workspace, nodeId, targetId) {
+  const next = structuredClone(workspace);
+  const node = next.topics.find(item => item.id === nodeId && item.type === 'task');
+  const from = next.roadmaps.find(item => boardIds(item).includes(nodeId));
+  const target = next.roadmaps.find(item => item.id === targetId);
+  if (!node || !from || !target || from === target) throw new Error('Choose a different destination roadmap.');
+  if (next.proposals?.some(proposal => proposal.boardId === from.id && proposal.edges.some(edge => touches(edge,nodeId)))) {
+    throw new Error('This task has draft connections. Approve or discard the draft before moving it.');
+  }
+  for (const section of from.sections) section.topicIds = section.topicIds.filter(id => id !== nodeId);
+  from.edges = from.edges.filter(edge => !touches(edge,nodeId));
+  const count = boardIds(target).length;
+  node.position = {x:100 + (count % 3) * 340,y:Math.min(19000,100 + Math.floor(count / 3) * 250)};
+  delete node.questPosition;
+  delete node.treePositions;
+  delete node.upwardPositions;
+  target.sections[0].topicIds.push(nodeId);
+  return ensureTopicIdentities(next);
+}
+
 export function removeNode(workspace, nodeId) {
   const next = structuredClone(workspace);
   const nodes = new Map(next.topics.map(node => [node.id, node]));
@@ -82,7 +106,10 @@ export function removeNode(workspace, nodeId) {
     boards: next.roadmaps.filter(board => removedBoards.has(board.id)),
     attempts: next.attempts.filter(attempt => removedNodes.has(attempt.topicId)),
     proposals: (next.proposals || []).filter(proposal => removedBoards.has(proposal.boardId)),
-    edges: parent.edges.filter(edge => edge.from === nodeId || edge.to === nodeId),
+    edges: parent.edges.filter(edge => touches(edge,nodeId)),
+    proposalLinks: (next.proposals || []).filter(proposal => proposal.boardId === parent.id)
+      .map(proposal => ({proposalId:proposal.id, edges:proposal.edges.filter(edge => touches(edge,nodeId))}))
+      .filter(link => link.edges.length),
   };
   next.topics = next.topics.filter(node => !removedNodes.has(node.id));
   next.roadmaps = next.roadmaps.filter(board => !removedBoards.has(board.id));
@@ -91,7 +118,7 @@ export function removeNode(workspace, nodeId) {
   section.topicIds = section.topicIds.filter(id => id !== nodeId);
   parent.edges = parent.edges.filter(edge => edge.from !== nodeId && edge.to !== nodeId);
   next.trash = [...(next.trash || []), entry];
-  return next;
+  return ensureTopicIdentities(next);
 }
 
 export function restoreLastNode(workspace) {
@@ -114,12 +141,34 @@ export function restoreLastNode(workspace) {
   }
   section.topicIds.splice(entry.index, 0, entry.nodeId);
   const members = new Set(boardIds(parent));
-  parent.edges.push(...entry.edges.filter(edge => members.has(edge.from) && members.has(edge.to)));
-  return next;
+  if (entry.edges.some(edge => !members.has(edge.from) || !members.has(edge.to))) {
+    throw new Error('An original connection points to a node that is no longer on this board. Move it back before restoring.');
+  }
+  parent.edges.push(...entry.edges);
+  for (const link of entry.proposalLinks ?? []) {
+    const proposal = next.proposals?.find(item => item.id === link.proposalId && item.boardId === parent.id);
+    const draftIds = new Set(proposal?.tasks.map(task => task.id));
+    if (!proposal || link.edges.some(edge => ![edge.from,edge.to].every(id => members.has(id) || draftIds.has(id)))) {
+      throw new Error('The original proposal changed. Use workspace Undo to restore the earlier roadmap and its draft together.');
+    }
+    proposal.edges.push(...link.edges);
+  }
+  return ensureTopicIdentities(next);
 }
 export function migrateWorkspace(input) {
   const w = structuredClone(input);
-  if (w.schemaVersion === 2) return ensureTopicIdentities(w);
+  if (w.schemaVersion === 2) {
+    for (const proposals of [w.proposals,...(w.trash ?? []).map(entry => entry.proposals)]) {
+      if (!Array.isArray(proposals)) continue;
+      for (const proposal of proposals) {
+        if (proposal && proposal.baseRevision === undefined && proposal.reviewRevision === undefined) {
+          proposal.baseRevision = null;
+          proposal.reviewRevision = null;
+        }
+      }
+    }
+    return ensureTopicIdentities(w);
+  }
   if (w.schemaVersion !== 1 || !Array.isArray(w.roadmaps) || !w.roadmaps.length || !Array.isArray(w.topics)) throw new Error('Invalid workspace format');
   const used = new Set([...w.topics, ...w.roadmaps].map(item => item.id));
   const unique = base => { let id = base; while (used.has(id)) id += '_'; used.add(id); return id; };
@@ -128,16 +177,20 @@ export function migrateWorkspace(input) {
   for (const [index, board] of w.roadmaps.entries()) {
     for (const [i, id] of boardIds(board).entries()) {
       const node = w.topics.find(t => t.id === id);
-      if (node) { node.type = 'task'; node.completed = false; node.position = {x: 100 + (i % 3) * 330, y: 100 + Math.floor(i / 3) * 240}; }
+      if (node) {
+        node.type = 'task';
+        node.completed ??= false;
+        node.position ??= {x:100 + (i % 3) * 330, y:Math.min(19000,100 + Math.floor(i / 3) * 240)};
+      }
     }
-    const id = unique(`subject-${board.id}`);
+    const id = unique(`subject-${board.id.slice(0,100)}`);
     subjects.push(id);
     w.topics.push({id, type:'subject', title:board.title, objective:board.goal || '', lesson:'', notes:'', sources:[], status:'new', reviewAt:null, childRoadmapId:board.id, position:{x:110 + (index % 3)*340, y:110 + Math.floor(index/3)*250}});
   }
   w.rootRoadmapId = rootId;
   w.schemaVersion = 2;
   w.roadmaps.push({id:rootId, title:'My knowledge base', goal:'Subjects, tasks, and everything you learn along the way.', sections:[{id:unique('root-nodes'),title:'Nodes',topicIds:subjects}],edges:[]});
-  return ensureTopicIdentities(w);
+  return migrateWorkspace(w);
 }
 export function validateHierarchy(w) {
   const boards = new Map(w.roadmaps.map(b => [b.id,b]));
@@ -186,7 +239,6 @@ export function descendantTasks(w,boardId) {
 }
 
 // Placement IDs remain unique. A topicId identifies the shared learning record.
-export const topicNameKey = title => title.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('en');
 export function ensureTopicIdentities(workspace){
  workspace.knowledgeTopics ??= [];
  if(!Array.isArray(workspace.knowledgeTopics))throw new Error('Invalid knowledge topics');
@@ -195,7 +247,9 @@ export function ensureTopicIdentities(workspace){
   if(!record||typeof record.id!=='string'||!record.id||records.has(record.id)||typeof record.title!=='string'||!['task','subject'].includes(record.type)||!['new','learning','confident'].includes(record.status)||typeof record.completed!=='boolean')throw new Error('Invalid knowledge topic');
   records.set(record.id,record);
  }
- for(const node of workspace.topics){
+ const placements=new Map();
+ const archived=(workspace.trash ?? []).flatMap(entry => entry.nodes);
+ for(const node of [...workspace.topics,...archived]){
   if(typeof node.title!=='string')throw new Error('Invalid topic title');
   let record;
   if(node.topicId!==undefined){
@@ -203,25 +257,36 @@ export function ensureTopicIdentities(workspace){
    record=records.get(node.topicId);
    if(record.type!==node.type)throw new Error('Shared topics must use the same node type');
   }else{
-   record=workspace.knowledgeTopics.find(r=>r.type===node.type&&topicNameKey(r.title)===topicNameKey(node.title));
-   if(!record){
-    let id=`topic-${node.id}`;while(records.has(id))id+='_';
-    record={id,title:node.title,type:node.type,sourceNodeId:node.id,status:node.status||'new',completed:!!node.completed,reviewAt:node.reviewAt||null};
-    workspace.knowledgeTopics.push(record);records.set(id,record);
-   }
+   if(!safeId(node.id))throw new Error('Invalid node ID');
+   const base=`topic-${node.id.slice(0,110)}`;
+   let id=base, suffix=0;while(records.has(id))id=base+'-'+ ++suffix;
+   record={id,title:node.title,type:node.type,sourceNodeId:node.id,status:node.status||'new',completed:!!node.completed,reviewAt:node.reviewAt||null};
+   workspace.knowledgeTopics.push(record);records.set(id,record);
    node.topicId=record.id;
   }
-  if(node.type==='task'){node.status=record.status;node.completed=record.completed;node.reviewAt=record.reviewAt||null;}
+  if(!placements.has(record.id))placements.set(record.id,[]);
+  placements.get(record.id).push(node);
  }
- // Subjects inherit the first occurrence's child-roadmap progress, without merging roadmaps.
- for(const record of workspace.knowledgeTopics.filter(r=>r.type==='subject')){
-  const original=workspace.topics.find(n=>n.id===record.sourceNodeId&&n.topicId===record.id);
-  if(!original)continue;
-  record.sourceNodeId=original.id;
-  const tasks=descendantTasks(workspace,original.childRoadmapId);
-  record.completed=tasks.length>0&&tasks.every(t=>t.completed);
-  record.status=record.completed?'confident':tasks.some(t=>t.completed||t.status!=='new')?'learning':'new';
-  for(const node of workspace.topics.filter(n=>n.topicId===record.id)){node.status=record.status;node.completed=record.completed;}
+ const activeIds=new Set(workspace.topics.map(node => node.id));
+ for(const record of workspace.knowledgeTopics){
+  const linked=placements.get(record.id) ?? [];
+  const active=linked.filter(node => activeIds.has(node.id));
+  const source=active.find(node => node.id===record.sourceNodeId) ?? active[0] ??
+    linked.find(node => node.id===record.sourceNodeId) ?? linked[0];
+  if(source){record.sourceNodeId=source.id;record.title=source.title;}
+  else delete record.sourceNodeId;
+  if(record.type==='task')for(const node of active){
+   node.status=record.status;node.completed=record.completed;node.reviewAt=record.reviewAt ?? null;
+  }
+ }
+ for(const record of workspace.knowledgeTopics.filter(item => item.type==='subject')){
+  const active=(placements.get(record.id) ?? []).filter(node => activeIds.has(node.id));
+  const source=active.find(node => node.id===record.sourceNodeId);
+  if(!source)continue;
+  const tasks=descendantTasks(workspace,source.childRoadmapId);
+  record.completed=tasks.length>0&&tasks.every(task=>task.completed);
+  record.status=record.completed?'confident':tasks.some(task=>task.completed||task.status!=='new')?'learning':'new';
+  for(const node of active){node.status=record.status;node.completed=record.completed;}
  }
  return workspace;
 }

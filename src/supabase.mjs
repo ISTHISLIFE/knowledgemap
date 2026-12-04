@@ -1,0 +1,127 @@
+import {createClient} from '@supabase/supabase-js';
+import {HttpError} from './http.mjs';
+
+export function supabaseConfig(env) {
+  let url;
+  try { url = new URL(env.SUPABASE_URL); } catch { /* Report configuration errors below. */ }
+  const key = env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || url.protocol !== 'https:' || url.username || url.password ||
+      url.href !== url.origin + '/' || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key ?? '')) {
+    throw new Error('Set SUPABASE_URL and a SUPABASE_PUBLISHABLE_KEY for cloud storage.');
+  }
+  return {url:url.origin, key};
+}
+
+export function supabaseClients({url, key}, factory = createClient) {
+  const options = {auth:{autoRefreshToken:false, persistSession:false, detectSessionInUrl:false}};
+  return {
+    auth: () => factory(url, key, options).auth,
+    caller: accessToken => factory(url, key, {...options, accessToken:async () => accessToken}),
+  };
+}
+
+const cookieNames = secure => secure ? ['__Host-atlas-access', '__Host-atlas-refresh'] : ['atlas-access','atlas-refresh'];
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const tokenPattern = /^[A-Za-z0-9._~-]{1,3800}$/;
+
+function sessionCookies(res, secure, session) {
+  const values = [session?.access_token, session?.refresh_token];
+  const age = [Math.min(SESSION_SECONDS, Math.max(1, Number(session?.expires_in) || 300)), SESSION_SECONDS];
+  if (session && values.some(value => typeof value !== 'string' || !tokenPattern.test(value))) {
+    throw new HttpError(502, 'Authentication returned an unsupported session.');
+  }
+  res.setHeader('Set-Cookie', cookieNames(secure).map((name, index) =>
+    `${name}=${values[index] ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? age[index] : 0}${secure ? '; Secure' : ''}`));
+}
+
+function readTokens(req, secure) {
+  const cookies = new Map((req.headers.cookie ?? '').split(';').map(cookie => {
+    const i = cookie.indexOf('=');
+    return [cookie.slice(0,i).trim(), cookie.slice(i+1)];
+  }));
+  return cookieNames(secure).map(name => {
+    const value = cookies.get(name);
+    return tokenPattern.test(value ?? '') ? value : undefined;
+  });
+}
+
+const anonymous = () => new HttpError(401, 'Sign in to open your workspace.');
+const rejected = error => [400,401,403].includes(error?.status);
+function authUnavailable(error) {
+  if (error?.status === 429) return new HttpError(429, 'Too many authentication attempts. Try again later.');
+  return new HttpError(502, 'Authentication is temporarily unavailable.');
+}
+
+export function cloudAuth(clients) {
+  return {
+    async identify(req, res, secure) {
+      const [access, refresh] = readTokens(req, secure);
+      if (!access && !refresh) throw anonymous();
+      const auth = clients.auth();
+      if (access) {
+        const {data, error} = await auth.getUser(access);
+        if (data?.user && !error) return {user:data.user, accessToken:access};
+        if (error && !rejected(error)) throw authUnavailable(error);
+      }
+      if (!refresh) throw anonymous();
+      const {data, error} = await auth.refreshSession({refresh_token:refresh});
+      if (error && !rejected(error)) throw authUnavailable(error);
+      if (error || !data?.session || !data.user) throw anonymous();
+      sessionCookies(res, secure, data.session);
+      return {user:data.user, accessToken:data.session.access_token};
+    },
+    async change(req, res, url, body) {
+      const secure = url.protocol === 'https:';
+      const auth = clients.auth();
+      if (body.action === 'sign-out') {
+        try {
+          const [access, refresh] = readTokens(req, secure);
+          if (access || refresh) {
+            const session = await this.identify(req, res, secure);
+            if (req.headers['x-atlas-account'] !== undefined && req.headers['x-atlas-account'] !== session.user.id) {
+              throw new HttpError(409,'The signed-in account changed. Reload before continuing.');
+            }
+            const {error} = await auth.admin.signOut(session.accessToken, 'local');
+            if (error && !rejected(error)) throw authUnavailable(error);
+          }
+        } catch (error) {
+          if (error.status !== 401) throw error;
+        }
+        sessionCookies(res, secure);
+        return {account:null};
+      }
+
+      let result;
+      if (body.action === 'confirm') {
+        if (typeof body.tokenHash !== 'string' || !/^[A-Za-z0-9_-]{20,256}$/.test(body.tokenHash)) {
+          throw new HttpError(400, 'Invalid email confirmation.');
+        }
+        result = await auth.verifyOtp({type:'email', token_hash:body.tokenHash});
+      } else {
+        if (!['sign-in','sign-up'].includes(body.action)) throw new HttpError(400, 'Invalid authentication action.');
+        const {email, password} = body;
+        if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            typeof password !== 'string' || password.length > 256 || password.length < (body.action === 'sign-up' ? 8 : 1)) {
+          throw new HttpError(400, 'Enter an email address and a valid password.');
+        }
+        result = body.action === 'sign-up'
+          ? await auth.signUp({email, password, options:{emailRedirectTo:url.origin + '/api/auth'}})
+          : await auth.signInWithPassword({email,password});
+      }
+      if (result.error) {
+        if (!rejected(result.error) && result.error.status !== 422) throw authUnavailable(result.error);
+        throw new HttpError(body.action === 'sign-in' ? 401 : 400,
+          body.action === 'confirm' ? 'This confirmation link is invalid or expired.' :
+          body.action === 'sign-up' ? 'Unable to register with these details.' : 'Check your sign-in details and email confirmation.');
+      }
+      if (!result.data?.session) {
+        if (body.action === 'sign-up') return {account:null, confirmationRequired:true};
+        throw new HttpError(502, 'Authentication returned no session.');
+      }
+      sessionCookies(res, secure, result.data.session);
+      return {account:publicAccount(result.data.user)};
+    },
+  };
+}
+
+export const publicAccount = user => ({id:user.id, email:user.email ?? ''});
