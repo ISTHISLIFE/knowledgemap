@@ -60,12 +60,12 @@ test('shared identities and progress survive repository reloads; invalid referen
   loaded.topics[0].topicId='missing';assert.throws(()=>validateWorkspace(loaded),/shared topic reference/);
  }finally{await rm(dir,{recursive:true});}
 });
-test('explicitly linked subjects keep roadmaps and recalculate progress when the source is deleted',()=>{
+test('linked subjects keep independent completion based on their own roadmaps',()=>{
  const w=fixture(),first=w.topics.find(n=>n.type==='subject');
  const copy=duplicate(w,first);copy.childRoadmapId='copy-board';
  w.roadmaps.push({id:'copy-board',title:copy.title,sections:[{id:'copy-section',title:'Nodes',topicIds:[]}],edges:[]});
  for(const n of w.topics.filter(n=>n.type==='task'))setTopicProgress(w,n.id,{completed:true});
- linkNodeTopic(w,copy.id,first.topicId);assert.equal(copy.topicId,first.topicId);assert.equal(copy.completed,true);assert.notEqual(copy.childRoadmapId,first.childRoadmapId);
+ linkNodeTopic(w,copy.id,first.topicId);assert.equal(copy.topicId,first.topicId);assert.equal(copy.completed,false);assert.equal(first.completed,true);assert.notEqual(copy.childRoadmapId,first.childRoadmapId);
  validateWorkspace(w);
  const removed=validateWorkspace(removeNode(w,first.id));
  assert.equal(removed.topics.find(node=>node.id===copy.id).completed,false);

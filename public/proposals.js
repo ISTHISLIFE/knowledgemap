@@ -1,9 +1,10 @@
 import {boardIds,questLayoutPositions,ensureTopicIdentities} from './model.js';
-import {list, object, position, revision, safeId, text, validateAcyclic, validateEdges} from './validation.js';
+import {list, object, OBJECTIVE_LIMIT, position, revision, safeId, text, validateAcyclic, validateEdges} from './validation.js';
 
-export function validateProposal(workspace, proposal, {legacy = false} = {}) {
+export function validateProposal(workspace, proposal, {legacy = false, stored = false} = {}) {
+  const objectiveLimit = stored ? Infinity : OBJECTIVE_LIMIT;
   const board = workspace.roadmaps.find(item => item.id === proposal?.boardId);
-  if (!board || !safeId(proposal.id) || !safeId(proposal.boardId) || !text(proposal.goal,4000,true) ||
+  if (!board || !safeId(proposal.id) || !safeId(proposal.boardId) || !text(proposal.goal,objectiveLimit,true) ||
       !list(proposal.tasks,20) || !proposal.tasks.length || !list(proposal.edges,100)) {
     throw new Error('Invalid task proposal.');
   }
@@ -18,7 +19,7 @@ export function validateProposal(workspace, proposal, {legacy = false} = {}) {
   const nodeIds = new Set(workspace.topics.map(node => node.id));
   for (const task of proposal.tasks) {
     if (!object(task) || !safeId(task.id) || task.pending !== true || task.type !== 'task' || nodeIds.has(task.id) ||
-        draftIds.has(task.id) || task.id === proposal.id || !text(task.title,200,true) || !text(task.objective,4000) ||
+        draftIds.has(task.id) || task.id === proposal.id || !text(task.title,200,true) || !text(task.objective,objectiveLimit) ||
         !text(task.lesson,30_000) || !text(task.icon,16) || task.topicId !== undefined || task.childRoadmapId !== undefined ||
         task.status !== 'new' || task.completed !== false || task.notes !== '' || !list(task.sources,0) ||
         task.reviewAt != null) {
@@ -77,7 +78,7 @@ export function approveProposal(workspace, proposalId) {
   const proposal = next.proposals?.find(item => item.id === proposalId);
   if (!proposal) throw new Error('This draft has changed. Review the latest proposal.');
   if (proposal.reviewRevision !== next.revision) throw new Error('This draft is stale. Generate a fresh draft before approving.');
-  validateProposal(next, proposal);
+  validateProposal(next, proposal,{stored:true});
   const board = next.roadmaps.find(item => item.id === proposal.boardId);
   for (const task of proposal.tasks) {
     const {pending, ...approved} = task;

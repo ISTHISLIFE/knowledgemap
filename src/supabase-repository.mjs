@@ -1,5 +1,5 @@
 import {HttpError} from './http.mjs';
-import {prepareSave, revisionConflict, validateWorkspace} from './repository.mjs';
+import {prepareSave, revisionConflict, validateWorkspace, validateWorkspaceEdits} from './repository.mjs';
 
 const columns = 'data,revision,updated_at';
 const empty = {schemaVersion:2,revision:0,workspaceId:'personal',rootRoadmapId:'atlas-root',topics:[],attempts:[],
@@ -22,6 +22,7 @@ export class SupabaseRepository {
 
   async save(value, expected, options) {
     const next = prepareSave(value, expected, options);
+    if (!options?.replace) await validateWorkspaceEdits(next, expected, () => this.load());
     const row = {data:next, revision:next.revision, updated_at:next.updatedAt};
     const table = this.client.from('workspaces');
     const result = expected === 0

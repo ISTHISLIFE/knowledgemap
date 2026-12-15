@@ -45,7 +45,7 @@ function readTokens(req, secure) {
   });
 }
 
-const anonymous = () => new HttpError(401, 'Sign in to open your workspace.');
+const anonymous = () => Object.assign(new HttpError(401, 'Sign in to open your workspace.'),{code:'session_required'});
 const rejected = error => [400,401,403].includes(error?.status);
 function authUnavailable(error) {
   if (error?.status === 429) return new HttpError(429, 'Too many authentication attempts. Try again later.');
@@ -53,22 +53,38 @@ function authUnavailable(error) {
 }
 
 export function cloudAuth(clients) {
-  return {
-    async identify(req, res, secure) {
-      const [access, refresh] = readTokens(req, secure);
-      if (!access && !refresh) throw anonymous();
-      const auth = clients.auth();
-      if (access) {
-        const {data, error} = await auth.getUser(access);
-        if (data?.user && !error) return {user:data.user, accessToken:access};
-        if (error && !rejected(error)) throw authUnavailable(error);
+  function checkAccount(req, user) {
+    if (req.headers['x-atlas-account'] !== undefined && req.headers['x-atlas-account'] !== user.id) {
+      throw new HttpError(409,'The signed-in account changed. Reload before continuing.');
+    }
+  }
+
+  async function identify(req, secure, allowRefresh = false) {
+    const [access, refresh] = readTokens(req, secure);
+    if (!access && (!allowRefresh || !refresh)) throw anonymous();
+    const auth = clients.auth();
+    if (access) {
+      const {data, error} = await auth.getUser(access);
+      if (data?.user && !error) {
+        checkAccount(req,data.user);
+        return {user:data.user, accessToken:access};
       }
-      if (!refresh) throw anonymous();
-      const {data, error} = await auth.refreshSession({refresh_token:refresh});
       if (error && !rejected(error)) throw authUnavailable(error);
-      if (error || !data?.session || !data.user) throw anonymous();
-      sessionCookies(res, secure, data.session);
-      return {user:data.user, accessToken:data.session.access_token};
+    }
+    if (!allowRefresh || !refresh) throw anonymous();
+    const {data, error} = await auth.refreshSession({refresh_token:refresh});
+    if (error && !rejected(error)) throw authUnavailable(error);
+    if (error || !data?.session || !data.user) throw anonymous();
+    checkAccount(req,data.user);
+    return {user:data.user, accessToken:data.session.access_token, rotated:data.session};
+  }
+
+  return {
+    identify,
+    async refresh(req, res, secure) {
+      const {user,rotated} = await identify(req,secure,true);
+      if (rotated) sessionCookies(res,secure,rotated);
+      return user;
     },
     async change(req, res, url, body) {
       const secure = url.protocol === 'https:';
@@ -77,10 +93,7 @@ export function cloudAuth(clients) {
         try {
           const [access, refresh] = readTokens(req, secure);
           if (access || refresh) {
-            const session = await this.identify(req, res, secure);
-            if (req.headers['x-atlas-account'] !== undefined && req.headers['x-atlas-account'] !== session.user.id) {
-              throw new HttpError(409,'The signed-in account changed. Reload before continuing.');
-            }
+            const session = await identify(req,secure,true);
             const {error} = await auth.admin.signOut(session.accessToken, 'local');
             if (error && !rejected(error)) throw authUnavailable(error);
           }

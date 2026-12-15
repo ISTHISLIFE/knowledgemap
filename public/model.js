@@ -1,4 +1,4 @@
-import {safeId} from './validation.js';
+import {safeId,TRASH_LIMIT} from './validation.js';
 
 // Shared domain helpers. UI coordinates belong to a node, never to its learning history.
 export const boardIds = board => board.sections.flatMap(section => section.topicIds);
@@ -80,6 +80,7 @@ export function moveTask(workspace, nodeId, targetId) {
 }
 
 export function removeNode(workspace, nodeId) {
+  if (workspace.trash?.length >= TRASH_LIMIT) throw new Error('Recently deleted is full. Empty trash in Settings before deleting more nodes.');
   const next = structuredClone(workspace);
   const nodes = new Map(next.topics.map(node => [node.id, node]));
   if (!nodes.has(nodeId)) throw new Error('Node no longer exists.');
@@ -119,6 +120,10 @@ export function removeNode(workspace, nodeId) {
   parent.edges = parent.edges.filter(edge => edge.from !== nodeId && edge.to !== nodeId);
   next.trash = [...(next.trash || []), entry];
   return ensureTopicIdentities(next);
+}
+
+export function emptyTrash(workspace) {
+  return {...workspace,trash:[]};
 }
 
 export function restoreLastNode(workspace) {
@@ -279,14 +284,15 @@ export function ensureTopicIdentities(workspace){
    node.status=record.status;node.completed=record.completed;node.reviewAt=record.reviewAt ?? null;
   }
  }
+ const complete=completionResolver(workspace);
  for(const record of workspace.knowledgeTopics.filter(item => item.type==='subject')){
   const active=(placements.get(record.id) ?? []).filter(node => activeIds.has(node.id));
-  const source=active.find(node => node.id===record.sourceNodeId);
-  if(!source)continue;
-  const tasks=descendantTasks(workspace,source.childRoadmapId);
-  record.completed=tasks.length>0&&tasks.every(task=>task.completed);
-  record.status=record.completed?'confident':tasks.some(task=>task.completed||task.status!=='new')?'learning':'new';
-  for(const node of active){node.status=record.status;node.completed=record.completed;}
+  for(const node of active){
+   const tasks=descendantTasks(workspace,node.childRoadmapId);
+   node.completed=complete(node);
+   node.status=node.completed?'confident':tasks.some(task=>task.completed||task.status!=='new')?'learning':'new';
+   if(node.id===record.sourceNodeId){record.status=node.status;record.completed=node.completed;}
+  }
  }
  return workspace;
 }
@@ -305,4 +311,80 @@ export function linkNodeTopic(workspace,nodeId,topicId){
  const node=workspace.topics.find(n=>n.id===nodeId),record=workspace.knowledgeTopics.find(r=>r.id===topicId);
  if(!node||!record||record.type!==node.type)throw new Error('Choose a topic of the same node type');
  node.topicId=topicId;return ensureTopicIdentities(workspace);
+}
+
+// Prerequisite depth determines the vertical level. Editing only changes columns.
+export function fixedLevelPositions(board,resolve,layout='quest'){
+ const cards=layout==='cards',automatic=treeLayoutPositions(board,{xGap:cards?380:260,yGap:cards?320:220});
+ const rows=new Map(),positions=new Map(),gap=cards?320:160;
+ for(const [id,point] of automatic){
+  const saved=resolve(id)?.upwardPositions?.[layout];
+  const desired=Math.max(0,Math.round((saved?.x??point.x)/20)*20);
+  if(!rows.has(point.y))rows.set(point.y,[]);
+  rows.get(point.y).push({id,x:desired,y:point.y});
+ }
+ for(const row of rows.values()){
+  row.sort((a,b)=>a.x-b.x||a.id.localeCompare(b.id));let previous=-gap;
+  for(const point of row){const x=Math.max(point.x,previous+gap);positions.set(point.id,{x,y:point.y});previous=x;}
+ }
+ return positions;
+}
+export function snapLevelPosition(point,levelY,occupied,{gap=160,grid=20,maxX=19000}={}){
+ const desired=Math.max(0,Math.min(maxX,Math.round(point.x/grid)*grid));
+ for(let step=0;step<=Math.ceil(maxX/grid);step++){
+  for(const x of step?[desired+step*grid,desired-step*grid]:[desired]){
+   if(x<0||x>maxX||occupied.some(other=>Math.abs(other.y-levelY)<1&&Math.abs(other.x-x)<gap))continue;
+   return {x,y:levelY};
+  }
+ }
+ throw new Error('This level has no free grid positions.');
+}
+export function nodeReadiness(board,item,resolve,workspace){
+ const complete=workspace?completionResolver(workspace):node=>!!node?.completed;
+ if(item.pending)return {state:'draft',label:'Draft',blockers:[]};
+ if(complete(item))return {state:'complete',label:'Complete',blockers:[]};
+ const blockers=board.edges.filter(edge=>edge.to===item.id).map(edge=>resolve(edge.from)).filter(node=>!complete(node));
+ // Keep unfinished subject gates active throughout their downstream branch,
+ // even if an intermediate task had previously been marked complete.
+ if(workspace){
+  const seen=new Set([item.id]),queue=[item.id];
+  for(let i=0;i<queue.length;i++)for(const edge of board.edges.filter(e=>e.to===queue[i])){
+   if(seen.has(edge.from))continue;seen.add(edge.from);queue.push(edge.from);
+   const parent=resolve(edge.from);
+   if(parent?.type==='subject'&&!complete(parent)&&!blockers.some(n=>n?.id===parent.id))blockers.push(parent);
+  }
+ }
+ if(blockers.length)return {state:'blocked',label:'Blocked',blockers};
+ if(item.status==='learning'||item.status==='confident'||item.notes?.trim())return {state:'in-progress',label:'In progress',blockers:[]};
+ return {state:'ready',label:'Ready',blockers:[]};
+}
+
+// Subject completion belongs to its own roadmap, including nested empty subjects.
+// It never trusts a manually set or shared subject completion flag.
+export function completionResolver(workspace){
+ const nodes=new Map(workspace.topics.map(n=>[n.id,n])),boards=new Map(workspace.roadmaps.map(b=>[b.id,b]));
+ const memo=new Map(),visiting=new Set();
+ function complete(item){
+  if(!item||item.pending)return false;
+  if(item.type!=='subject')return !!item.completed;
+  if(memo.has(item.id))return memo.get(item.id);
+  if(visiting.has(item.id))return false;
+  visiting.add(item.id);
+  const board=boards.get(item.childRoadmapId),ids=board?boardIds(board):[];
+  const done=ids.length>0&&ids.every(id=>complete(nodes.get(id)));
+  visiting.delete(item.id);memo.set(item.id,done);return done;
+ }
+ return complete;
+}
+export function convertTaskToSubject(workspace,nodeId,makeId=()=>crypto.randomUUID()){
+ const next=structuredClone(workspace),item=next.topics.find(n=>n.id===nodeId);
+ if(!item||item.type!=='task')throw new Error('Select an existing task to convert.');
+ const used=new Set([...next.topics,...next.roadmaps,...next.roadmaps.flatMap(b=>b.sections)].map(n=>n.id));
+ const unique=()=>{const id=makeId();if(!safeId(id)||used.has(id))throw new Error('Unable to create a unique subject ID. Try again.');used.add(id);return id;};
+ const boardId=unique(),sectionId=unique();
+ next.roadmaps.push({id:boardId,title:item.title,goal:item.objective,sections:[{id:sectionId,title:'Nodes',topicIds:[]}],edges:[]});
+ item.type='subject';item.convertedFromTask=true;item.childRoadmapId=boardId;item.completed=false;item.status='new';item.reviewAt=null;
+ // Other placements of the former task retain their shared task progress.
+ delete item.topicId;
+ return ensureTopicIdentities(next);
 }

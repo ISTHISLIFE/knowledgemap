@@ -2,15 +2,15 @@ import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
 import {migrateWorkspace,validateHierarchy} from '../public/model.js';
 import {validateProposal} from '../public/proposals.js';
-import {calendarDate, list, object, position, revision, safeId, text, timestamp, validateAcyclic, validateEdges} from '../public/validation.js';
-import {HttpError, WORKSPACE_BYTES} from './http.mjs';
+import {calendarDate, list, MAX_REVISION, object, OBJECTIVE_LIMIT, position, revision, safeId, text, timestamp, TRASH_LIMIT, validateAcyclic, validateEdges, WORKSPACE_BYTES} from '../public/validation.js';
+import {HttpError} from './http.mjs';
 
 const optional = (value, check) => value === undefined || check(value);
 const dueDate = value => value === null || timestamp(value);
 const status = value => ['new','learning','confident'].includes(value);
 const type = value => ['task','subject'].includes(value);
 const title = value => text(value,200,true);
-const goal = value => text(value,4000);
+const storedText = value => typeof value === 'string';
 
 function unique(items, name) {
   const ids = new Set();
@@ -26,10 +26,11 @@ function validateNodes(nodes, legacy) {
   const ids = unique(nodes,'topic');
   for (const node of nodes) {
     if (!title(node.title) || !status(node.status) || !list(node.sources,100) ||
-        !text(node.notes,100_000) || !goal(node.objective) || !optional(node.lesson, value => text(value,30_000)) ||
+        !text(node.notes,100_000) || !storedText(node.objective) || !optional(node.lesson, value => text(value,30_000)) ||
         !optional(node.reviewAt,dueDate) || !optional(node.completed, value => typeof value === 'boolean') ||
         !optional(node.icon, value => text(value,16)) || node.pending !== undefined ||
         !optional(node.topicId,safeId) || !optional(node.childRoadmapId,safeId) ||
+        !optional(node.convertedFromTask,value => typeof value==='boolean' && (value===false||node.type==='subject')) ||
         !(legacy ? optional(node.position,position) : position(node.position)) || !optional(node.questPosition,position)) {
       throw new Error('Invalid topic fields');
     }
@@ -52,7 +53,7 @@ function validateBoards(boards, ids) {
   if (!list(boards,250)) throw new Error('Invalid roadmap list');
   unique(boards,'roadmap');
   for (const board of boards) {
-    if (!title(board.title) || !optional(board.goal,goal) || !list(board.sections,100) || !board.sections.length ||
+    if (!title(board.title) || !optional(board.goal,storedText) || !list(board.sections,100) || !board.sections.length ||
         !list(board.edges,2500)) throw new Error('Invalid roadmap');
     unique(board.sections,'section');
     const members = new Set();
@@ -70,7 +71,7 @@ function validateBoards(boards, ids) {
 
 function validateAttempts(attempts, nodes) {
   if (!list(attempts,10_000)) throw new Error('Invalid reflections');
-  const taskIds = new Set(nodes.filter(node => node.type !== 'subject').map(node => node.id));
+  const taskIds = new Set(nodes.filter(node => node.type !== 'subject'||node.convertedFromTask===true).map(node => node.id));
   const ids = new Set();
   for (const attempt of attempts) {
     if (!object(attempt) || !taskIds.has(attempt.topicId) || !text(attempt.answer,30_000,true) ||
@@ -84,7 +85,7 @@ function validateProposals(workspace, proposals = [], allIds, legacy = false) {
   if (!list(proposals,workspace.roadmaps.length)) throw new Error('Invalid proposals');
   const boards = new Set();
   for (const proposal of proposals) {
-    validateProposal(workspace,proposal,{legacy});
+    validateProposal(workspace,proposal,{legacy,stored:true});
     if (proposal.reviewRevision > workspace.revision) throw new Error('Invalid proposal revision.');
     if (boards.has(proposal.boardId) || [proposal,...proposal.tasks].some(item => allIds.has(item.id))) throw new Error('Duplicate proposal');
     boards.add(proposal.boardId);
@@ -93,7 +94,7 @@ function validateProposals(workspace, proposals = [], allIds, legacy = false) {
 }
 
 function validateTrash(entries = [], ids, boardSet, workspace, legacy = false) {
-  if (!list(entries,200)) throw new Error('Invalid trash');
+  if (!list(entries,TRASH_LIMIT)) throw new Error('Invalid trash');
   for (const entry of entries) {
     if (!object(entry) || !title(entry.title) || !safeId(entry.nodeId) || !safeId(entry.parentId) ||
         !safeId(entry.sectionId) || !Number.isInteger(entry.index) || entry.index < 0 || entry.index > 2000 ||
@@ -133,11 +134,15 @@ function validateTrash(entries = [], ids, boardSet, workspace, legacy = false) {
   }
 }
 
+function checkWorkspaceSize({revision, updatedAt, ...data}) {
+  if (Buffer.byteLength(JSON.stringify(data)) > WORKSPACE_BYTES) throw new Error('Workspace is too large.');
+}
+
 export function validateWorkspace(input) {
   if (!object(input) || ![1,2].includes(input.schemaVersion) || !revision(input.revision) ||
       !optional(input.workspaceId,safeId) || !optional(input.updatedAt,dueDate) ||
       !Array.isArray(input.roadmaps) || !input.roadmaps.length) throw new Error('Invalid workspace format');
-  if (Buffer.byteLength(JSON.stringify(input)) > WORKSPACE_BYTES) throw new Error('Workspace is too large.');
+  checkWorkspaceSize(input);
   const ids = validateNodes(input.topics,input.schemaVersion === 1);
   validateBoards(input.roadmaps,ids);
   validateAttempts(input.attempts,input.topics);
@@ -168,14 +173,38 @@ export function validateWorkspace(input) {
   validateHierarchy(workspace);
   validateProposals(workspace,workspace.proposals,migratedIds);
   validateTrash(workspace.trash,migratedIds,new Set(workspace.roadmaps.map(board => board.id)),workspace);
-  if (Buffer.byteLength(JSON.stringify(workspace)) > WORKSPACE_BYTES) throw new Error('Workspace is too large.');
+  checkWorkspaceSize(workspace);
   return workspace;
 }
 
 export const revisionConflict = () => new HttpError(409,'Workspace changed in another window. Reload before saving.');
 
+function boundedFields(workspace) {
+  const trash = workspace.trash ?? [];
+  const proposals = [...(workspace.proposals ?? []),...trash.flatMap(entry => entry.proposals ?? [])];
+  return [
+    {field:'objective',items:[...workspace.topics,...trash.flatMap(entry => entry.nodes),...proposals.flatMap(proposal => proposal.tasks)]},
+    {field:'goal',items:[...workspace.roadmaps,...trash.flatMap(entry => entry.boards)]},
+    {field:'goal',items:proposals},
+  ];
+}
+
+export async function validateWorkspaceEdits(next, expected, loadCurrent) {
+  const oversized = boundedFields(next).map(({field,items}) =>
+    items.filter(item => item[field]?.length > OBJECTIVE_LIMIT));
+  if (!oversized.some(items => items.length)) return;
+  const current = await loadCurrent();
+  if (current.revision !== expected) throw revisionConflict();
+  for (const [index,{field,items}] of boundedFields(current).entries()) {
+    const previous = new Map(items.map(item => [item.id,item[field]]));
+    if (oversized[index].some(item => previous.get(item.id) !== item[field])) {
+      throw new HttpError(400,'Objectives and goals must be 4,000 characters or fewer when edited.');
+    }
+  }
+}
+
 export function prepareSave(value, expected, {replace = false} = {}) {
-  if (!revision(expected) || expected === 2_147_483_647) throw new HttpError(400,'Invalid expected revision.');
+  if (!revision(expected) || expected === MAX_REVISION) throw new HttpError(400,'Invalid expected revision.');
   if (!object(value) || !revision(value.revision) || !optional(value.updatedAt,dueDate)) throw new HttpError(400,'Invalid workspace format');
   if (!replace && value.revision !== expected) throw revisionConflict();
   let next;
@@ -212,6 +241,7 @@ export class JsonRepository{
       const next = prepareSave(value,expected,options);
       const current = await this.load();
       if (current.revision !== expected) throw revisionConflict();
+      if (!options?.replace) await validateWorkspaceEdits(next,expected,() => current);
       await mkdir(path.dirname(this.file),{recursive:true});
       await writeFile(this.file + '.tmp',JSON.stringify(next,null,2));
       await rename(this.file + '.tmp',this.file);

@@ -1,11 +1,10 @@
-import {boardIds} from './model.js';
+import {boardIds,nodeReadiness} from './model.js';
 
 export function todayRecommendations(workspace, now = Date.now()) {
   const nodes = new Map(workspace.topics.map(node => [node.id,node]));
   const activities = workspace.roadmaps.flatMap(board => {
-    const blocked = new Set(board.edges.filter(edge => !nodes.get(edge.from)?.completed).map(edge => edge.to));
     return boardIds(board).map(id => nodes.get(id)).filter(node => node.type === 'task').map(node => ({
-      id:node.id, boardId:board.id, topicId:node.topicId ?? node.id, node, ready:!blocked.has(node.id),
+      id:node.id, boardId:board.id, topicId:node.topicId ?? node.id, node, ready:nodeReadiness(board,node,id=>nodes.get(id),workspace).state!=='blocked',
     }));
   });
   const seen = new Set();
@@ -21,7 +20,7 @@ export function todayRecommendations(workspace, now = Date.now()) {
   };
   const due = activities.filter(({node}) => node.reviewAt && Date.parse(node.reviewAt) <= now)
     .sort((a,b) => Date.parse(a.node.reviewAt) - Date.parse(b.node.reviewAt));
-  const active = activities.filter(({node}) => !node.completed && (node.status === 'learning' || node.notes.trim()));
+  const active = activities.filter(({node,ready}) => ready && !node.completed && (node.status === 'learning' || node.notes.trim()));
   const ready = activities.filter(({node,ready}) => ready && !node.completed);
   return [
     {title:'Due for review',items:take(due,2,'Your scheduled review is due.')},

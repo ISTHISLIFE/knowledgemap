@@ -1,13 +1,13 @@
 import {assistantResponse} from './assistant.mjs';
 import {openAI, requireAI} from './ai.mjs';
-import {HttpError, readJson, requestUrl, securityHeaders, sendJson} from './http.mjs';
+import {HttpError, readJson, readVercelJson, requestUrl, securityHeaders, sendJson} from './http.mjs';
 import {cloudAuth, publicAccount, supabaseClients, supabaseConfig} from './supabase.mjs';
 import {SupabaseRepository} from './supabase-repository.mjs';
 import {generateStarter} from './starter.mjs';
 import {safeId, text} from '../public/validation.js';
 
 const routes = new Map(Object.entries({
-  config:['GET'], session:['GET'], auth:['GET','POST'], workspace:['GET','PUT'],
+  config:['GET'], session:['GET','POST'], auth:['GET','POST'], workspace:['GET','PUT'],
   assistant:['POST'], tutor:['POST'], generate:['POST'],
 }));
 
@@ -46,7 +46,7 @@ async function tutor(workspace,body,generate) {
   return {answer};
 }
 
-export function createApi({mode,origins,repository,clients,generate = null}) {
+export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   const auth = clients && cloudAuth(clients);
   return async (route,req,res) => {
@@ -72,22 +72,24 @@ export function createApi({mode,origins,repository,clients,generate = null}) {
           res.writeHead(303,{...securityHeaders,Location:`/#confirm=${hash}`});
           return res.end();
         }
-        return sendJson(res,200,await auth.change(req,res,url,await readJson(req,4096)));
+        return sendJson(res,200,await auth.change(req,res,url,await readBody(req,4096)));
       }
 
-      const session = auth ? await auth.identify(req,res,url.protocol === 'https:') : null;
-      if (route === 'session') return sendJson(res,200,{account:session ? publicAccount(session.user) : null});
-      if (session && req.headers['x-atlas-account'] !== undefined && req.headers['x-atlas-account'] !== session.user.id) {
-        throw new HttpError(409,'The signed-in account changed. Reload before continuing.');
+      const secure = url.protocol === 'https:';
+      if (route === 'session' && write) {
+        if (!auth) throw new HttpError(404,'Account sessions are unavailable in local mode.');
+        return sendJson(res,200,{account:publicAccount(await auth.refresh(req,res,secure))});
       }
+      const session = auth ? await auth.identify(req,secure) : null;
+      if (route === 'session') return sendJson(res,200,{account:session ? publicAccount(session.user) : null});
       const storage = session ? new SupabaseRepository(clients.caller(session.accessToken),session.user.id) : repository;
       if (route === 'workspace') {
         if (!write) return sendJson(res,200,await storage.load());
-        const {workspace,expectedRevision,replace = false} = await readJson(req);
+        const {workspace,expectedRevision,replace = false} = await readBody(req);
         if (typeof replace !== 'boolean') throw new HttpError(400,'Invalid workspace replacement.');
         return sendJson(res,200,await storage.save(workspace,expectedRevision,{replace}));
       }
-      const body = await readJson(req,route === 'assistant' ? 120_000 : 16_000);
+      const body = await readBody(req,route === 'assistant' ? 120_000 : 16_000);
       if (route === 'generate') return sendJson(res,200,await generateStarter(body,generate));
       const workspace = await storage.load();
       requireRevision(workspace,body);
@@ -96,7 +98,8 @@ export function createApi({mode,origins,repository,clients,generate = null}) {
     } catch (error) {
       req.resume?.();
       const status = error instanceof HttpError ? error.status : 500;
-      return sendJson(res,status,{error:status === 500 ? 'Unable to complete the request.' : error.message});
+      return sendJson(res,status,{error:status === 500 ? 'Unable to complete the request.' : error.message,
+        ...(status === 401 && error.code === 'session_required' ? {code:error.code} : {})});
     }
   };
 }
@@ -107,7 +110,7 @@ export function vercelHandler(route) {
     if (!handle) {
       try {
         const config = appConfig({...process.env,VERCEL:'1'});
-        handle = createApi({...config,clients:supabaseClients(config.supabase),generate:openAI(process.env)});
+        handle = createApi({...config,clients:supabaseClients(config.supabase),generate:openAI(process.env),readBody:readVercelJson});
       } catch {
         req.resume?.();
         return sendJson(res,503,{error:'Cloud storage is not configured.'});

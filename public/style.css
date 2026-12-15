@@ -211,3 +211,44 @@ button:focus-visible,summary:focus-visible{outline:2px solid #d7c0dc;outline-off
  .today-screen .today-grid{grid-template-columns:1fr}
  .floating-menu{max-width:calc(100vw - 24px)}
 }
+
+/* Keep creation actions together; workspace preferences live in Settings. */
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.canvas-actions{position:absolute;top:18px;right:18px;z-index:36;display:flex;gap:4px;padding:5px;border:1px solid #393943;border-radius:8px;background:#1b1b21f5;box-shadow:0 4px 18px #0004}
+.canvas-actions button{border:0;padding:10px 12px;min-height:38px;border-radius:5px;font-size:13px;white-space:nowrap}
+.canvas-actions button[aria-expanded=true]{background:#36303e;color:#e3c9da}
+.canvas-app>.topic-panel,.assistant-panel{top:80px}
+.settings-layout,.settings-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.settings-layout button[aria-pressed=true]{background:#37333e;border-color:#8c7b94;color:#f0e7f3}
+@media(min-width:1001px){.floating-breadcrumbs{left:245px;max-width:calc(100% - 620px)}}
+@media(max-width:700px){
+ .canvas-actions{top:66px;right:12px;left:12px;justify-content:flex-end}
+ .canvas-actions button{font-size:12px;padding:8px 10px;min-height:36px}
+ .floating-breadcrumbs{top:120px;left:12px;max-width:calc(100% - 24px)}
+ .canvas-app>.topic-panel,.assistant-panel,.workspace-drawer{top:156px}
+}
+
+/* Learning keeps positions fixed; editing exposes deliberate graph controls. */
+.interaction-switch{display:flex;gap:2px;padding-left:7px;margin-left:3px;border-left:1px solid #3a3a45}
+.floating-menu .interaction-switch button{font-size:12px;padding:8px 10px;min-height:34px}
+.interaction-switch button[aria-pressed=true]{background:#37313e;color:#eee4f2}
+.learning-mode .drag-handle{cursor:default}
+.learning-mode .quest-drag{pointer-events:none}
+.learning-mode .connection-port,.learning-mode .connections .endpoint{display:none}
+.learning-mode .connections .arrow-hit{pointer-events:none}
+.edit-mode .quest-view #canvas-viewport{background-image:radial-gradient(#48505e 1px,transparent 1px);background-size:20px 20px}
+.canvas-node[data-readiness="ready"]{outline:2px solid #98b8a5;outline-offset:5px}
+.canvas-node[data-readiness="blocked"]:not(.context-dimmed){opacity:.65}
+.canvas-node[data-readiness="in-progress"]{box-shadow:0 0 0 2px #baa77a45,0 5px 15px #0004}
+.readiness-dot{position:absolute;top:-8px;left:-8px;z-index:3;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #626575;background:#22232b;color:#c3c7d4;font-size:12px;pointer-events:none}
+[data-readiness="ready"] .readiness-dot{color:#b4d6c1;border-color:#86a991}
+[data-readiness="blocked"] .readiness-dot{color:#989aab}
+.readiness-info{font-size:12px;line-height:1.5;padding:10px 12px;margin:10px 0;border:1px solid #454650;border-radius:6px;background:#23232c;color:#c2c4d2}
+.readiness-info strong{display:block;font-size:12px;margin:0 0 3px}
+.readiness-info span{display:block;overflow-wrap:anywhere}
+.readiness-info[data-state="ready"]{border-color:#597866;color:#b5d5c0}
+.readiness-info[data-state="blocked"]{border-color:#64606e;color:#b4afc2}
+.node-preview .readiness-info{margin:10px 0;padding:8px 10px}
+.complete-toggle input:disabled{cursor:not-allowed}
+@media(min-width:701px){.floating-breadcrumbs{top:80px;left:20px;max-width:calc(100% - 440px)}}
+@media(max-width:700px){.floating-menu .interaction-switch button{padding:8px 6px}.floating-menu{gap:1px}.interaction-switch{padding-left:4px;margin-left:0}}

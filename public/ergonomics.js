@@ -28,3 +28,19 @@ export class WorkspaceHistory {
   this.committed=structuredClone(value);
  }
 }
+
+// Large enough for whole-workspace overviews without risking unbounded CSS sizes.
+export const MIN_ZOOM=0.001;
+export const MAX_ZOOM=16;
+export const clampZoom=value=>Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,value));
+export function wheelZoom(current,delta,mode=0,pageHeight=800){
+ const pixels=delta*(mode===1?16:mode===2?pageHeight:1);
+ return clampZoom(current*Math.exp(-Math.max(-800,Math.min(800,pixels))*.0015));
+}
+export function zoomOrigin(oldZoom,newZoom,anchor,origin){
+ return {x:anchor.x-(anchor.x-origin.x)*newZoom/oldZoom,y:anchor.y-(anchor.y-origin.y)*newZoom/oldZoom};
+}
+export function fittedCamera(content,visible){
+ const zoom=clampZoom(Math.min(1,(visible.right-visible.left)/(content.width+80),(visible.bottom-visible.top)/(content.height+80)));
+ return {zoom,x:(visible.left+visible.right)/2-(content.x+content.width/2)*zoom,y:(visible.top+visible.bottom)/2-(content.y+content.height/2)*zoom};
+}

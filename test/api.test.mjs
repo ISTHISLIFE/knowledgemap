@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {appConfig,createApi} from '../src/api.mjs';
+import {readVercelJson} from '../src/http.mjs';
+import {BACKUP_BYTES,MAX_REVISION,WORKSPACE_BYTES,WORKSPACE_REQUEST_BYTES} from '../public/validation.js';
 import {prepareSave,validateWorkspace} from '../src/repository.mjs';
 import {seed} from '../src/seed.mjs';
 
@@ -10,10 +12,11 @@ const cloud = 'https://atlas.invalid';
 const config = {ATLAS_ORIGIN:cloud,SUPABASE_URL:'https://supabase.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture'};
 
 function request(hostOrigin=origin) {
-  return async (api,route,{method='GET',body,headers={},url='/api/'+route}={}) => {
-    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),{
+  return async (api,route,{method='GET',body,headers={},url='/api/'+route,parsedByAdapter=false}={}) => {
+    const req = Object.assign(Readable.from(body === undefined || parsedByAdapter ? [] : [Buffer.from(JSON.stringify(body))]),{
       method,url,headers:{host:new URL(hostOrigin).host,'content-type':'application/json',...headers},
     });
+    if (parsedByAdapter) Object.defineProperty(req,'body',{get:() => body});
     const res = {
       headers:{},setHeader(key,value){this.headers[key]=value;},
       writeHead(status,values){this.status=status;Object.assign(this.headers,values);},
@@ -80,9 +83,15 @@ test('cloud auth uses secure cookies, verifies the user, rotates sessions and bl
   assert.deepEqual(login.body,{account:user});
   assert.equal(login.headers['Set-Cookie'].length,2);
   for(const cookie of login.headers['Set-Cookie'])assert.match(cookie,/^__Host-atlas-.*; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/);
-  const refresh=await send(api,'session',{headers:{cookie:'__Host-atlas-refresh=refresh-fixture'}});
+  const expired={cookie:'__Host-atlas-refresh=refresh-fixture'};
+  const check=await send(api,'session',{headers:expired});
+  assert.equal(check.status,401);assert.equal(check.headers['Set-Cookie'],undefined);
+  assert.equal((await send(api,'session',{method:'POST',headers:expired})).status,403);
+  const refresh=await send(api,'session',{method:'POST',headers:{origin:cloud,...expired}});
   assert.equal(refreshCount,1);assert.equal(refresh.headers['Set-Cookie'].length,2);
   assert.deepEqual(refresh.body,{account:user});
+  const valid=await send(api,'session',{method:'POST',headers:{origin:cloud,cookie:'__Host-atlas-access=access-fixture'}});
+  assert.equal(valid.headers['Set-Cookie'],undefined);assert.equal(refreshCount,1);
   const headers={cookie:'__Host-atlas-access=access-fixture'};
   assert.equal((await send(api,'workspace',{headers:{...headers,'x-atlas-account':'owner-b'}})).status,409);
   logoutError={status:503};
@@ -92,6 +101,85 @@ test('cloud auth uses secure cookies, verifies the user, rotates sessions and bl
   const logout=await post({action:'sign-out'},headers);
   assert.deepEqual(revoked,{access:session.access_token,scope:'local'});
   assert.ok(logout.headers['Set-Cookie'].every(cookie=>cookie.includes('Max-Age=0')));
+});
+
+test('a Vercel-shaped PUT succeeds with a lazy body getter and no unread stream',async()=>{
+  const user={id:'owner-a'};
+  const workspace=validateWorkspace(seed);
+  workspace.topics[0].notes='\u65b9\u5411 \u{1f9ed}';
+  const clients={
+    auth:()=>({getUser:async()=>({data:{user}})}),
+    caller:()=>({from:()=>({insert:row=>({select:()=>({single:async()=>({data:row})})})})}),
+  };
+  const api=createApi({...appConfig(config),clients,readBody:readVercelJson});
+  const result=await request(cloud)(api,'workspace',{method:'PUT',parsedByAdapter:true,
+    headers:{origin:cloud,cookie:'__Host-atlas-access=access-a'},body:{workspace,expectedRevision:0}});
+  assert.equal(result.status,200);
+  assert.equal(result.body.revision,1);
+  assert.equal(result.body.topics[0].notes,workspace.topics[0].notes);
+});
+
+test('expired and delayed protected requests cannot overwrite a later sign-in cookie',async()=>{
+  const a={id:'owner-a'}, b={id:'owner-b'};
+  let active=a, refreshes=0, finish, entered;
+  const paused=new Promise(resolve=>{finish=resolve;});
+  const started=new Promise(resolve=>{entered=resolve;});
+  const clients={auth:()=>({
+    getUser:async access=>access==='access-a'?{data:{user:a}}:{error:{status:401}},
+    signInWithPassword:async()=>{
+      active=b;
+      return {data:{user:b,session:{access_token:'access-b',refresh_token:'refresh-b'}}};
+    },
+    refreshSession:async()=>{refreshes++;return {data:{user:active,session:{access_token:'new-access',refresh_token:'new-refresh'}}};},
+  }),caller:()=>({})};
+  const api=createApi({...appConfig(config),clients,generate:async()=>{
+    entered();await paused;
+    const topic={title:'Practice',objective:'Draw a vector',lesson:'Draw an arrow.'};
+    return JSON.stringify({title:'Vectors',outcome:'Draw vectors',assumptions:['Start small.'],
+      sections:[{title:'Learn',topics:[topic]},{title:'Review',topics:[topic]}]});
+  }});
+  const send=request(cloud);
+  const headers={origin:cloud,'x-atlas-account':a.id,cookie:'__Host-atlas-refresh=refresh-a'};
+  const expired=await send(api,'generate',{method:'POST',headers,body:{goal:'Learn vectors'}});
+  assert.deepEqual([expired.status,expired.body.code,expired.headers['Set-Cookie'],refreshes],[401,'session_required',undefined,0]);
+  const pending=send(api,'generate',{method:'POST',headers:{...headers,cookie:headers.cookie+'; __Host-atlas-access=access-a'},body:{goal:'Learn vectors'}});
+  await started;
+  const switched=await send(api,'auth',{method:'POST',headers:{origin:cloud},body:{action:'sign-in',email:'b@example.invalid',password:'fixture'}});
+  assert.match(switched.headers['Set-Cookie'][0],/access-b/);
+  finish();
+  const delayed=await pending;
+  assert.equal(delayed.status,200);
+  assert.equal(delayed.headers['Set-Cookie'],undefined);
+  assert.equal(refreshes,0);
+  const stale=await send(api,'session',{method:'POST',headers:{...headers,cookie:'__Host-atlas-refresh=refresh-b'}});
+  assert.equal(stale.status,409);
+  assert.equal(stale.headers['Set-Cookie'],undefined);
+});
+
+test('a maximum-size compact workspace backup fits the import envelope',async()=>{
+  const workspace=validateWorkspace(seed);
+  const topic=workspace.topics[0];
+  topic.sources=Array.from({length:20},()=>({title:'Example',url:'https://example.invalid',text:'\u00e9'.repeat(30000)}));
+  topic.sources.push(...Array.from({length:6},()=>({title:'Example',url:'https://example.invalid',text:'\u{1f9ed}'.repeat(15000)})));
+  const {revision,updatedAt,...data}=workspace;
+  const remaining=WORKSPACE_BYTES-Buffer.byteLength(JSON.stringify(data));
+  // Use several bounded note fields to fill the remaining byte budget.
+  for(let i=0;i<workspace.topics.length;i++)workspace.topics[i].notes='a'.repeat(Math.max(0,Math.min(100_000,remaining-i*100_000)));
+  workspace.revision=MAX_REVISION;
+  workspace.updatedAt='2026-12-04T10:20:30.000+11:00';
+  const backup=JSON.stringify(validateWorkspace(workspace));
+  assert.equal(Buffer.byteLength(backup),BACKUP_BYTES);
+  const body={workspace:JSON.parse(backup),expectedRevision:MAX_REVISION-1,replace:true};
+  assert.equal(Buffer.byteLength(JSON.stringify(body)),WORKSPACE_REQUEST_BYTES-1);
+  const api=createApi({mode:'local',origins:[origin],repository:{save:prepareSave}});
+  const put=body=>request()(api,'workspace',{method:'PUT',headers:{origin},body});
+  const imported=await put(body);
+  assert.equal(imported.status,200);
+  assert.deepEqual(imported.body.topics,workspace.topics);
+  body.workspace.topics[0].sources[0].title+='x';
+  assert.match((await put(body)).body.error,/Workspace is too large/);
+  body.workspace.topics[0].sources[0].title+='x';
+  assert.equal((await put(body)).status,413);
 });
 
 test('tutor sends the committed selected task context only',async()=>{

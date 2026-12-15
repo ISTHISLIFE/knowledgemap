@@ -3,7 +3,7 @@ export const safeId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z
 export const text = (value, max, required = false) =>
   typeof value === 'string' && value.length <= max && (!required || !!value.trim());
 export const list = (value, max) => Array.isArray(value) && value.length <= max;
-export const revision = value => Number.isInteger(value) && value >= 0 && value <= 2_147_483_647;
+export const revision = value => Number.isInteger(value) && value >= 0 && value <= MAX_REVISION;
 export const position = value => object(value) &&
   [value.x,value.y].every(coord => Number.isFinite(coord) && coord >= 0 && coord <= 20000);
 
@@ -45,3 +45,14 @@ export function validateAcyclic(edges, members, error = 'Prerequisite cycle') {
   }
   if (ready.length !== members.size) throw new Error(error);
 }
+export const OBJECTIVE_LIMIT = 4_000;
+export const TRASH_LIMIT = 200;
+export const MAX_REVISION = 2_147_483_647;
+export const WORKSPACE_BYTES = 2_000_000;
+// The stored-data budget excludes revision metadata, which can grow during import.
+export const BACKUP_BYTES = WORKSPACE_BYTES + JSON.stringify({
+  revision:MAX_REVISION, updatedAt:'2000-01-01T00:00:00.000+00:00',
+}).length - 1;
+export const WORKSPACE_REQUEST_BYTES = BACKUP_BYTES + JSON.stringify({
+  workspace:null, expectedRevision:MAX_REVISION, replace:false,
+}).length - 'null'.length;
