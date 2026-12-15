@@ -29,6 +29,8 @@ Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. 
 
 Open a saved task and click **Learn in tutor**. Atlas submits the task title and its description (the learning objective) to [Morrow](https://github.com/ISTHISLIFE/tutor) and opens the prepared lesson in a new tab. There is no second form to submit. An unchanged task resumes its previous lesson; changing the title or description creates a fresh lesson with the same shared progress. Custom tasks require an AI provider configured in the tutor's Settings.
 
+The new tab immediately displays a loading screen with the task title, current stage and elapsed time while the lesson is prepared. It opens the tutor automatically when ready. If preparation fails, the error remains visible in that tab so you can return to the roadmap and retry.
+
 Generate a random token, for example with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Put the same `TUTOR_INTEGRATION_TOKEN` in both apps' private `.env` files. In Atlas, also set:
 
 ```dotenv

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Preparing your lesson…</title>
+  <link rel="stylesheet" href="/tutor-loading.css">
+</head>
+<body>
+  <main class="loading-card" aria-labelledby="loading-heading">
+    <span class="eyebrow">AI TUTOR</span>
+    <div id="loading-spinner" class="spinner" aria-hidden="true"></div>
+    <h1 id="loading-heading">Preparing your lesson</h1>
+    <p id="loading-task" class="task" hidden></p>
+    <p id="loading-status" role="status" aria-live="polite">Getting your tutor ready…</p>
+    <p id="loading-detail" class="detail">Creating your notes, practice questions and first explanation. This can take a minute.</p>
+    <p id="loading-elapsed" class="elapsed" aria-live="off">Keep this tab open. Your lesson will appear automatically.</p>
+    <p id="loading-error" class="error" role="alert" hidden></p>
+    <button id="loading-close" type="button" hidden>Close this tab</button>
+  </main>
+  <script type="module" src="/tutor-loading.js"></script>
+</body>
+</html>

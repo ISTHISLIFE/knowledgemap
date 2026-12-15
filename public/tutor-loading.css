@@ -1,0 +1,18 @@
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eeeef5;background:#111419}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px}
+.loading-card{width:min(100%,480px);padding:40px 32px;text-align:center;background:#1a1d24;border:1px solid #353c46;border-radius:16px;box-shadow:0 20px 65px #0003}
+.eyebrow{font-size:11px;letter-spacing:.16em;color:#a6b7bd}
+.spinner{width:52px;height:52px;margin:28px auto;border:3px solid #354149;border-top-color:#b4e1c6;border-radius:50%;animation:spin 1s linear infinite}
+h1{font-size:25px;font-weight:600;line-height:1.25;margin:22px 0 14px;letter-spacing:-.02em}
+p{font-size:14px;line-height:1.65;margin:12px 0;overflow-wrap:anywhere}
+.task{font-size:16px;font-weight:500;color:#d4e6da;margin-bottom:24px}
+#loading-status{color:#d4e6da}
+.detail{color:#a9b0bd}.elapsed{font-size:12px;color:#8f98a7;margin-top:25px}
+.error{color:#f3c2bd;padding:16px;background:#34282b;border:1px solid #66434a;border-radius:8px;text-align:left}
+button{margin-top:18px;background:#e4ede7;color:#17251f;border:0;border-radius:7px;font:inherit;font-size:14px;padding:12px 20px;cursor:pointer}
+button:hover{background:#cce2d3}button:focus-visible{outline:2px solid #b4e1c6;outline-offset:4px}
+[hidden]{display:none!important}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none;border-color:#789987;border-top-color:#d9f2e3}}
+@media(max-width:420px){body{padding:16px}.loading-card{padding:32px 22px}h1{font-size:23px}}

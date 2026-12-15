@@ -7,6 +7,7 @@ import {addStarter,validateStarter} from './onboarding.js';
 import {todayRecommendations} from './today.js';
 import {createSessionClient} from './session.js';
 import {learningLevels,levelLabels} from './learning-progress.js';
+import {openTutorLoadingScreen} from './tutor-launch.js';
 import {BACKUP_BYTES,OBJECTIVE_LIMIT} from './validation.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -402,7 +403,7 @@ function tutorMarkup(item){
  ${linked?'<button class="secondary wide" data-action="sync-tutor">Sync tutor progress</button><p class="muted">Ratings sync while this roadmap is open. Task completion is tracked separately.</p>':''}
  ${conflict?`<div class="notice" role="alert">Both apps have a new rating. Tutor: ${esc(status(conflict.status))}. Choose which to keep.<div class="arrow-actions"><button class="secondary" data-action="tutor-use-local">Use roadmap rating</button><button class="secondary" data-action="tutor-use-remote">Use tutor rating</button></div></div>`:''}`;
 }
-async function syncTutorTask(id,{action='sync',resolution}={}){
+async function syncTutorTask(id,{action='sync',resolution,onStage=()=>{}}={}){
  const item=node(id);
  if(tutorBusy||!item||item.type!=='task')return;
  const record=workspace.knowledgeTopics.find(record=>record.id===item.topicId);
@@ -413,9 +414,11 @@ async function syncTutorTask(id,{action='sync',resolution}={}){
  const button=action==='launch'?document.querySelector('[data-action="open-tutor"]'):null;
  if(button){button.disabled=true;button.textContent='Preparing lesson…';}
  try{
+  onStage('Saving your task…');
   await flushEdits();
   const before=node(id),identity=before.topicId,localStatus=before.status;
   const baseline=JSON.stringify(workspace.knowledgeTopics.find(record=>record.id===identity)?.tutorProgress);
+  onStage('Preparing your lesson…');
   const result=await post('/api/tutor-session',{action,topicId:id,resolution,baseRevision:writer.committed.revision});
   if(writer!==activeWriter)return result;
   if(result.conflict){tutorConflicts.set(identity,result);changed=true;notify('Progress changed in both apps. Open the task and choose which rating to keep.');return result;}
@@ -454,17 +457,13 @@ async function syncTutorTask(id,{action='sync',resolution}={}){
 async function openTutorTask(){
  if(tutorBusy)return;
  const id=selected;
- // Reserve a tab during the click so slow lesson generation isn't popup-blocked.
- const target=window.open('about:blank','_blank');
- if(!target)throw new Error('Allow popups for this roadmap, then click Learn in tutor again.');
- target.opener=null;
- target.document.title='Preparing your lesson…';
- target.document.body.textContent='Preparing your tutor lesson… You can return to the roadmap while it loads.';
+ const loading=openTutorLoadingScreen(node(id)?.title||'Your roadmap task');
  try{
-  const result=await syncTutorTask(id,{action:'launch'});
-  if(result?.url)target.location.replace(result.url);
-  else target.close();
- }catch(error){target.close();throw error;}
+  const result=await syncTutorTask(id,{action:'launch',onStage:message=>loading.update(message)});
+  if(!result?.url)throw new Error('Return to the roadmap and try opening this task again.');
+  loading.update('Opening your tutor…');
+  loading.open(result.url);
+ }catch(error){loading.fail(error.message);throw error;}
 }
 async function syncLinkedTutorTasks(){
  if(!writer||!config.tutorEnabled||tutorBusy||document.visibilityState!=='visible'||document.activeElement?.matches('input,textarea,select')||$('#modal')?.open)return;
