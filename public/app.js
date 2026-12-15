@@ -6,6 +6,7 @@ import {claimTab,recoveryState,recoveryStore,WorkspaceWriter} from './persistenc
 import {addStarter,validateStarter} from './onboarding.js';
 import {todayRecommendations} from './today.js';
 import {createSessionClient} from './session.js';
+import {learningLevels,levelLabels} from './learning-progress.js';
 import {BACKUP_BYTES,OBJECTIVE_LIMIT} from './validation.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,6 +23,8 @@ let activeArrow = -1;
 let arrowSaving = false;
 let workspace,config,account,writer,recovery,tabId,current,selected=null,tab='overview',mode='map',zoom=1,query='';
 let notesTimer,nodeDrag,starterRequested=false;
+let tutorBusy=false;
+const tutorConflicts=new Map();
 const cameras=new Map();
 const history=new WorkspaceHistory();
 let historyBusy=false,revealSelected=false,renderFrame,hoveredNode=null,previewNode=null;
@@ -31,7 +34,7 @@ const pendingProposal=()=>workspace.proposals?.find(p=>p.boardId===current);
 const displayBoard=()=>proposalBoard(workspace,current);
 const owner=id=>workspace.roadmaps.find(b=>boardIds(b).includes(id));
 const tasks=()=>descendantTasks(workspace,current);
-const status=s=>({new:'Not started',learning:'Learning',confident:'Confident'}[s]);
+const status=s=>levelLabels[s];
 function nodeProgress(item) {
  if(item.pending)return {state:'pending',label:'Pending approval'};
  if (item.type === 'task') {
@@ -40,7 +43,7 @@ function nodeProgress(item) {
    : {state:item.status, label:status(item.status)};
  }
  const complete=completionResolver(workspace)(item);
- return complete?{state:'complete',label:'Complete'}:item.status==='learning'||item.status==='confident'?{state:'learning',label:'In progress'}:{state:'new',label:'Not started'};
+ return complete?{state:'complete',label:'Complete'}:item.status!=='new'?{state:'learning',label:'In progress'}:{state:'new',label:'Not learnt'};
 }
 const sessionClient=createSessionClient(fetch,navigator.locks);
 const api=(url,options={})=>sessionClient.request(url,options,account?.id);
@@ -161,7 +164,7 @@ async function setInteractionMode(value){
  await flushEdits();rememberCamera();editing=value;activeArrow=-1;
  localStorage.setItem('atlas-interaction-mode',editing?'edit':'learning');render();
 }
-function canvas(){const b=displayBoard(),nodes=boardIds(b).map(node);const width=Math.max(1400,...nodes.map(n=>nodePosition(n).x+400)),height=Math.max(900,...nodes.map(n=>nodePosition(n).y+300));return `<section class="canvas-shell ${layoutStyle==='quest'?'quest-view':'cards-view'}"><div id="canvas-viewport" tabindex="0" aria-label="Roadmap canvas" aria-description="Scroll to zoom at the cursor. Drag empty space to pan."><div class="canvas-sizer" style="width:${width*zoom}px;height:${height*zoom}px"><div id="canvas-world" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="connections" width="${width}" height="${height}" role="group" aria-label="Prerequisite connections"><defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8" fill="context-stroke"/></marker></defs>${edgesMarkup()}</svg>${nodes.map(n=>{const children=n.type==='subject'?descendantTasks(workspace,n.childRoadmapId):[];return `<article data-progress="${nodeProgress(n).state}" data-readiness="${readiness(n).state}" class="canvas-node ${n.type} ${n.pending?'pending-proposal':''} ${selected===n.id?'focused':''}" style="left:${nodePosition(n).x}px;top:${nodePosition(n).y}px" data-node="${esc(n.id)}">${["left","right"].map(side=>`<button class="connection-port port-${side}" data-connect="${esc(n.id)}" data-side="${side}" aria-label="Connect from ${esc(n.title)} (${side})" title="Drag to connect"></button>`).join('')}${layoutStyle==='quest'?`<div class="drag-handle quest-drag" title="${editing?'Drag horizontally to a free grid position':'Layout locked in Learning mode'}"></div><button class="quest-icon" data-select="${esc(n.id)}" aria-label="${n.type==='subject'?'Select subject':'Open task'}: ${esc(n.title)}" aria-describedby="node-preview">${esc(nodeIcon(n))}</button><span class="readiness-dot" role="img" aria-label="${readiness(n).label}" title="${readiness(n).label}">${readinessSymbol(n)}</span><span class="quest-state" title="${nodeProgress(n).label}" aria-label="${nodeProgress(n).label}">${n.type==='subject'?'▱':n.completed?'✓':n.status==='learning'?'◐':n.status==='confident'?'◆':'○'}</span>`:`<div class="drag-handle" title="${editing?'Drag horizontally to a free grid position':'Layout locked in Learning mode'}"><span>${n.type==='subject'?'▱ Subject':'Task'} · ${readiness(n).label}</span><span aria-hidden="true">⠿</span></div><button class="node-title" data-select="${esc(n.id)}">${esc(n.title)}</button><p>${esc(n.objective|| (n.type==='subject'?'A roadmap inside this subject.':'Add notes, resources, and learning evidence.'))}</p><div class="canvas-node-footer">${n.type==='subject'?`<span>${children.filter(t=>t.completed).length} / ${children.length} tasks</span><button class="open-board" data-board="${esc(n.childRoadmapId)}">Open board</button>`:`<label class="complete-toggle"><input type="checkbox" ${completionDisabled(n)?'disabled':''} data-complete="${esc(n.id)}" title="${completionHint(n)}" ${n.completed?'checked':''}>Complete</label><button data-select="${esc(n.id)}">Open task</button>`}</div>`}</article>`;}).join('')}${nodes.length?'':`<div class="empty-board"><button class="primary" data-action="autofill">✦ Auto fill out</button><h2>A place for this subject to grow.</h2><p>Add tasks to work on, or subjects to create smaller roadmaps.</p><button class="primary" data-action="add-task">+ Task</button> <button class="secondary" data-action="add-subject">+ Subject</button></div>`}</div></div></div><footer class="canvas-controls"><span>Drag a node’s dot to connect · Select an arrow to move its ends</span><div><button data-action="zoom-out" aria-label="Zoom out">−</button><span id="map-zoom-label">${zoomLabel()}</span><button data-action="zoom-in" aria-label="Zoom in">+</button><button data-action="fit">Fit board</button><button data-action="layout">Tree layout</button></div></footer></section>`;}
+function canvas(){const b=displayBoard(),nodes=boardIds(b).map(node);const width=Math.max(1400,...nodes.map(n=>nodePosition(n).x+400)),height=Math.max(900,...nodes.map(n=>nodePosition(n).y+300));return `<section class="canvas-shell ${layoutStyle==='quest'?'quest-view':'cards-view'}"><div id="canvas-viewport" tabindex="0" aria-label="Roadmap canvas" aria-description="Scroll to zoom at the cursor. Drag empty space to pan."><div class="canvas-sizer" style="width:${width*zoom}px;height:${height*zoom}px"><div id="canvas-world" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="connections" width="${width}" height="${height}" role="group" aria-label="Prerequisite connections"><defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8" fill="context-stroke"/></marker></defs>${edgesMarkup()}</svg>${nodes.map(n=>{const children=n.type==='subject'?descendantTasks(workspace,n.childRoadmapId):[];return `<article data-progress="${nodeProgress(n).state}" data-readiness="${readiness(n).state}" class="canvas-node ${n.type} ${n.pending?'pending-proposal':''} ${selected===n.id?'focused':''}" style="left:${nodePosition(n).x}px;top:${nodePosition(n).y}px" data-node="${esc(n.id)}">${["left","right"].map(side=>`<button class="connection-port port-${side}" data-connect="${esc(n.id)}" data-side="${side}" aria-label="Connect from ${esc(n.title)} (${side})" title="Drag to connect"></button>`).join('')}${layoutStyle==='quest'?`<div class="drag-handle quest-drag" title="${editing?'Drag horizontally to a free grid position':'Layout locked in Learning mode'}"></div><button class="quest-icon" data-select="${esc(n.id)}" aria-label="${n.type==='subject'?'Select subject':'Open task'}: ${esc(n.title)}" aria-describedby="node-preview">${esc(nodeIcon(n))}</button><span class="readiness-dot" role="img" aria-label="${readiness(n).label}" title="${readiness(n).label}">${readinessSymbol(n)}</span><span class="quest-state" title="${status(n.status)}" aria-label="${status(n.status)}">${n.type==='subject'?'▱':n.completed?'✓':n.status==='learning'?'◐':n.status==='mastered'?'★':n.status==='confident'?'◆':'○'}</span>`:`<div class="drag-handle" title="${editing?'Drag horizontally to a free grid position':'Layout locked in Learning mode'}"><span>${n.type==='subject'?'▱ Subject':'Task'} · ${readiness(n).label}</span><span aria-hidden="true">⠿</span></div><button class="node-title" data-select="${esc(n.id)}">${esc(n.title)}</button><p>${esc(n.objective|| (n.type==='subject'?'A roadmap inside this subject.':'Add notes, resources, and learning evidence.'))}</p><div class="canvas-node-footer">${n.type==='subject'?`<span>${children.filter(t=>t.completed).length} / ${children.length} tasks</span><button class="open-board" data-board="${esc(n.childRoadmapId)}">Open board</button>`:`<label class="complete-toggle"><input type="checkbox" ${completionDisabled(n)?'disabled':''} data-complete="${esc(n.id)}" title="${completionHint(n)}" ${n.completed?'checked':''}>Complete</label><button data-select="${esc(n.id)}">Open task</button>`}</div>`}</article>`;}).join('')}${nodes.length?'':`<div class="empty-board"><button class="primary" data-action="autofill">✦ Auto fill out</button><h2>A place for this subject to grow.</h2><p>Add tasks to work on, or subjects to create smaller roadmaps.</p><button class="primary" data-action="add-task">+ Task</button> <button class="secondary" data-action="add-subject">+ Subject</button></div>`}</div></div></div><footer class="canvas-controls"><span>Drag a node’s dot to connect · Select an arrow to move its ends</span><div><button data-action="zoom-out" aria-label="Zoom out">−</button><span id="map-zoom-label">${zoomLabel()}</span><button data-action="zoom-in" aria-label="Zoom in">+</button><button data-action="fit">Fit board</button><button data-action="layout">Tree layout</button></div></footer></section>`;}
 function flowMembership(){
  const visible=displayBoard(),ids=boardIds(visible);
  const automatic=questLayoutPositions(visible);
@@ -292,7 +295,7 @@ function today(){
     '<p class="muted">No activities here today.</p>'}</section>`).join('')}
  </div></section>`;
 }
-function panel(n){if(n.pending)return proposalTaskPanel(n);const isSubject=n.type==='subject',tabs=isSubject?['overview','notes']:['overview','notes','practice','tutor'];if(!tabs.includes(tab))tab='overview';const parents=board().edges.filter(e=>e.to===n.id).map(e=>node(e.from));return `<aside class="topic-panel"><div class="panel-top"><span class="eyebrow">${isSubject?'SUBJECT':'TASK'}</span><button data-action="close" aria-label="Close details">×</button></div><h2>${esc(n.title)}</h2><p class="objective">${esc(n.objective)}</p>${readinessMarkup(n)}${sharedProgressMarkup(n)}${isSubject?`<button class="primary wide" data-board="${esc(n.childRoadmapId)}">Open board</button>${subjectCompletionMarkup(n)}`:`<label class="complete-toggle"><input type="checkbox" ${completionDisabled(n)?'disabled':''} data-complete="${esc(n.id)}" title="${completionHint(n)}" ${n.completed?'checked':''}>Task complete</label><label class="field">Understanding<select id="understanding">${['new','learning','confident'].map(s=>`<option value="${s}" ${n.status===s?'selected':''}>${status(s)}</option>`).join('')}</select></label>`}<div class="detail-actions"><button class="secondary" data-action="edit">Edit ${n.type}</button><button class="secondary" data-action="assistant">Ask assistant</button></div><div class="tabs">${tabs.map(t=>`<button data-tab="${t}" class="${tab===t?'active':''}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div><div class="panel-content">${tab==='overview'?`<h3>${isSubject?'About this subject':'The idea'}</h3><p class="lesson">${esc(n.lesson||'Add an introduction, collect resources, and build your own understanding.')}</p>${isSubject?subjectHistoryMarkup(n):''}${parents.length?`<h3>Prerequisites</h3>${parents.map(p=>`<button class="prerequisite" data-select="${esc(p.id)}">${esc(p.title)}</button>`).join('')}`:''}<h3>Resources <button class="text-button" data-action="source">+ Add</button></h3>${n.sources.map(s=>`<a class="resource" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join('')||'<p class="muted">Save useful links here. Linked pages are not imported.</p>'}<button class="secondary wide delete-node" data-action="delete-node">Delete ${n.type}</button>${isSubject?'':`<button class="secondary wide" data-action="convert-subject">Convert task to subject</button><button class="secondary wide" data-action="move">Move task into a subject</button>`}`:tab==='notes'?`<h3>${isSubject?'Subject notes':'Your understanding'}</h3><p class="muted">Notes save automatically and stay with this ${n.type}.</p><textarea id="notes" rows="12" maxlength="100000" placeholder="Capture ideas, explanations, and open questions…">${esc(n.notes)}</textarea><button class="primary wide" data-action="save-notes">Save notes</button>`:tab==='practice'?`<span class="pill">Self-assessed reflection</span><h3>Explain it in your own words</h3><p>Explain ${esc(n.title.toLowerCase())}. Include an example and a question you still have.</p><textarea id="answer" rows="6" maxlength="30000" placeholder="Write your explanation…"></textarea><label class="field">How did it feel?<select id="rating"><option value="learning">Still learning</option><option value="confident">I can explain it</option></select></label><button class="primary wide" data-action="practice">Save & review tomorrow</button><h3>Previous reflections</h3>${workspace.attempts.filter(a=>a.topicId===n.id).slice().reverse().map(a=>`<details><summary>${new Date(a.at).toLocaleDateString()} · ${status(a.rating)}</summary><p>${esc(a.answer)}</p></details>`).join('')||'<p class="muted">No reflections yet.</p>'}`:`<div class="pill">${config.aiEnabled?'AI connected':'AI key needed'}</div><p class="muted">${config.aiEnabled?'OpenAI receives your question, this task’s title and objective, up to 8,000 characters of its introduction, up to 12,000 characters of its notes, and up to 20 saved resources (titles, URLs and up to 1,000 characters per saved excerpt). Linked pages are not fetched.':'Enable the server’s OpenAI settings to use tutoring.'}</p><textarea id="question" rows="4" maxlength="3000" placeholder="Explain this with an example…"></textarea><button class="primary wide" data-action="ask" ${config.aiEnabled?'':'disabled'}>Ask tutor</button><div id="tutor-answer" class="lesson"></div><button id="save-tutor" class="secondary wide" hidden>Save explanation to notes</button>`}</div></aside>`;}
+function panel(n){if(n.pending)return proposalTaskPanel(n);const isSubject=n.type==='subject',tabs=isSubject?['overview','notes']:['overview','notes','practice','tutor'];if(!tabs.includes(tab))tab='overview';const parents=board().edges.filter(e=>e.to===n.id).map(e=>node(e.from));return `<aside class="topic-panel"><div class="panel-top"><span class="eyebrow">${isSubject?'SUBJECT':'TASK'}</span><button data-action="close" aria-label="Close details">×</button></div><h2>${esc(n.title)}</h2><p class="objective">${esc(n.objective)}</p>${readinessMarkup(n)}${sharedProgressMarkup(n)}${isSubject?`<button class="primary wide" data-board="${esc(n.childRoadmapId)}">Open board</button>${subjectCompletionMarkup(n)}`:`<label class="complete-toggle"><input type="checkbox" ${completionDisabled(n)?'disabled':''} data-complete="${esc(n.id)}" title="${completionHint(n)}" ${n.completed?'checked':''}>Task complete</label><label class="field">Learning progress<select id="understanding">${learningLevels.map(s=>`<option value="${s}" ${n.status===s?'selected':''}>${status(s)}</option>`).join('')}</select></label>${tutorMarkup(n)}`}<div class="detail-actions"><button class="secondary" data-action="edit">Edit ${n.type}</button><button class="secondary" data-action="assistant">Ask assistant</button></div><div class="tabs">${tabs.map(t=>`<button data-tab="${t}" class="${tab===t?'active':''}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div><div class="panel-content">${tab==='overview'?`<h3>${isSubject?'About this subject':'The idea'}</h3><p class="lesson">${esc(n.lesson||'Add an introduction, collect resources, and build your own understanding.')}</p>${isSubject?subjectHistoryMarkup(n):''}${parents.length?`<h3>Prerequisites</h3>${parents.map(p=>`<button class="prerequisite" data-select="${esc(p.id)}">${esc(p.title)}</button>`).join('')}`:''}<h3>Resources <button class="text-button" data-action="source">+ Add</button></h3>${n.sources.map(s=>`<a class="resource" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join('')||'<p class="muted">Save useful links here. Linked pages are not imported.</p>'}<button class="secondary wide delete-node" data-action="delete-node">Delete ${n.type}</button>${isSubject?'':`<button class="secondary wide" data-action="convert-subject">Convert task to subject</button><button class="secondary wide" data-action="move">Move task into a subject</button>`}`:tab==='notes'?`<h3>${isSubject?'Subject notes':'Your understanding'}</h3><p class="muted">Notes save automatically and stay with this ${n.type}.</p><textarea id="notes" rows="12" maxlength="100000" placeholder="Capture ideas, explanations, and open questions…">${esc(n.notes)}</textarea><button class="primary wide" data-action="save-notes">Save notes</button>`:tab==='practice'?`<span class="pill">Self-assessed reflection</span><h3>Explain it in your own words</h3><p>Explain ${esc(n.title.toLowerCase())}. Include an example and a question you still have.</p><textarea id="answer" rows="6" maxlength="30000" placeholder="Write your explanation…"></textarea><label class="field">How did it feel?<select id="rating">${learningLevels.map(s=>`<option value="${s}" ${s===n.status?'selected':''}>${status(s)}</option>`).join('')}</select></label><button class="primary wide" data-action="practice">Save & review tomorrow</button><h3>Previous reflections</h3>${workspace.attempts.filter(a=>a.topicId===n.id).slice().reverse().map(a=>`<details><summary>${new Date(a.at).toLocaleDateString()} · ${status(a.rating)}</summary><p>${esc(a.answer)}</p></details>`).join('')||'<p class="muted">No reflections yet.</p>'}`:`<div class="pill">${config.aiEnabled?'AI connected':'AI key needed'}</div><p class="muted">${config.aiEnabled?'OpenAI receives your question, this task’s title and objective, up to 8,000 characters of its introduction, up to 12,000 characters of its notes, and up to 20 saved resources (titles, URLs and up to 1,000 characters per saved excerpt). Linked pages are not fetched.':'Enable the server’s OpenAI settings to use tutoring.'}</p><textarea id="question" rows="4" maxlength="3000" placeholder="Explain this with an example…"></textarea><button class="primary wide" data-action="ask" ${config.aiEnabled?'':'disabled'}>Ask tutor</button><div id="tutor-answer" class="lesson"></div><button id="save-tutor" class="secondary wide" hidden>Save explanation to notes</button>`}</div></aside>`;}
 function modal(content){$('#modal').innerHTML=`<button class="modal-close" aria-label="Close dialog">×</button>${content}`;$('#modal').showModal();$('.modal-close').onclick=()=>$('#modal').close();}
 const safely=fn=>(...args)=>{
  try{return Promise.resolve(fn(...args)).catch(error=>notify(error.message));}
@@ -391,8 +394,89 @@ function notifySharedProgress(id){
  const count=workspace.topics.filter(n=>n.topicId===node(id)?.topicId).length;
  if(count>1)notify(`Progress synced across ${count} linked nodes.`);
 }
+function tutorMarkup(item){
+ const linked=workspace.knowledgeTopics.find(record=>record.id===item.topicId)?.tutorProgress;
+ const conflict=tutorConflicts.get(item.topicId);
+ return `<button class="primary wide" data-action="open-tutor" ${tutorBusy?'disabled':''}>${tutorBusy?'Connecting…':'Learn in tutor'}</button>
+ ${!config.tutorEnabled?'<p class="muted">Connect the tutor in the roadmap server settings to launch this task.</p>':''}
+ ${linked?'<button class="secondary wide" data-action="sync-tutor">Sync tutor progress</button><p class="muted">Ratings sync while this roadmap is open. Task completion is tracked separately.</p>':''}
+ ${conflict?`<div class="notice" role="alert">Both apps have a new rating. Tutor: ${esc(status(conflict.status))}. Choose which to keep.<div class="arrow-actions"><button class="secondary" data-action="tutor-use-local">Use roadmap rating</button><button class="secondary" data-action="tutor-use-remote">Use tutor rating</button></div></div>`:''}`;
+}
+async function syncTutorTask(id,{action='sync',resolution}={}){
+ const item=node(id);
+ if(tutorBusy||!item||item.type!=='task')return;
+ const record=workspace.knowledgeTopics.find(record=>record.id===item.topicId);
+ if(action==='sync'&&(!config.tutorEnabled||!record?.tutorProgress))return;
+ tutorBusy=true;
+ const activeWriter=writer;
+ let changed=false;
+ const button=action==='launch'?document.querySelector('[data-action="open-tutor"]'):null;
+ if(button){button.disabled=true;button.textContent='Preparing lesson…';}
+ try{
+  await flushEdits();
+  const before=node(id),identity=before.topicId,localStatus=before.status;
+  const baseline=JSON.stringify(workspace.knowledgeTopics.find(record=>record.id===identity)?.tutorProgress);
+  const result=await post('/api/tutor-session',{action,topicId:id,resolution,baseRevision:writer.committed.revision});
+  if(writer!==activeWriter)return result;
+  if(result.conflict){tutorConflicts.set(identity,result);changed=true;notify('Progress changed in both apps. Open the task and choose which rating to keep.');return result;}
+  const currentRecord=workspace.knowledgeTopics.find(record=>record.id===identity);
+  // A rating edited during the request remains pending for the next sync.
+  if(node(id)?.topicId!==identity||JSON.stringify(currentRecord?.tutorProgress)!==baseline)return result;
+  if(node(id)?.status!==localStatus){
+   // First launch may finish after a newer rating was saved. Retain the link so
+   // that newer rating is still discoverable as a pending edit on the next sync.
+   if(action==='launch'&&baseline===undefined){
+    await save(next=>{
+     const progress=next.knowledgeTopics.find(record=>record.id===identity);
+     if(progress&&!progress.tutorProgress)progress.tutorProgress=result.progress;
+    },{record:false});
+    changed=true;
+   }
+   return result;
+  }
+  if(localStatus!==result.status||JSON.stringify(currentRecord.tutorProgress)!==JSON.stringify(result.progress)){
+   await save(next=>{
+    const current=next.topics.find(item=>item.id===id),progress=next.knowledgeTopics.find(record=>record.id===identity);
+    if(current?.type!=='task'||current.topicId!==identity||current.status!==localStatus||JSON.stringify(progress?.tutorProgress)!==baseline)throw new Error('The task changed during sync. Its saved rating will sync on the next attempt.');
+    setTopicProgress(next,id,{status:result.status});
+    progress.tutorProgress=result.progress;
+   },{record:false});
+   changed=true;
+  }
+  if(tutorConflicts.delete(identity))changed=true;
+  return result;
+ }finally{
+  tutorBusy=false;
+  if(changed){rememberCamera();render();}
+  else if(button?.isConnected){button.disabled=false;button.textContent='Learn in tutor';}
+ }
+}
+async function openTutorTask(){
+ if(tutorBusy)return;
+ const id=selected;
+ // Reserve a tab during the click so slow lesson generation isn't popup-blocked.
+ const target=window.open('about:blank','_blank');
+ if(!target)throw new Error('Allow popups for this roadmap, then click Learn in tutor again.');
+ target.opener=null;
+ target.document.title='Preparing your lesson…';
+ target.document.body.textContent='Preparing your tutor lesson… You can return to the roadmap while it loads.';
+ try{
+  const result=await syncTutorTask(id,{action:'launch'});
+  if(result?.url)target.location.replace(result.url);
+  else target.close();
+ }catch(error){target.close();throw error;}
+}
+async function syncLinkedTutorTasks(){
+ if(!writer||!config.tutorEnabled||tutorBusy||document.visibilityState!=='visible'||document.activeElement?.matches('input,textarea,select')||$('#modal')?.open)return;
+ const ids=workspace.knowledgeTopics.filter(record=>record.type==='task'&&record.tutorProgress&&!tutorConflicts.has(record.id))
+  .map(record=>workspace.topics.find(item=>item.type==='task'&&item.topicId===record.id)?.id).filter(Boolean);
+ for(const id of ids){
+  try{await syncTutorTask(id);}catch(error){notify(`Tutor progress is pending: ${error.message}`);break;}
+ }
+}
 async function selectNode(id){
  await flushEdits();rememberCamera();selected=id;assistantOpen=false;drawer=null;query='';tab='overview';revealSelected=true;render();
+ if(node(id)?.type==='task'&&workspace.knowledgeTopics.find(record=>record.id===node(id).topicId)?.tutorProgress)syncTutorTask(id).catch(error=>notify(error.message));
 }
 async function jumpToNode(id){
  const target=owner(id);if(!target)return;
@@ -530,7 +614,7 @@ function bind(){
  if($('#search'))$('#search').oninput=e=>{rememberCamera();query=e.target.value;const cursor=e.target.selectionStart;render();$('#search').focus();$('#search').setSelectionRange(cursor,cursor);};
  if($('#understanding'))$('#understanding').onchange=safely(async e=>{
   const id=selected,status=e.target.value;
-  try{await save(next=>setTopicProgress(next,id,{status}));notifySharedProgress(id);}
+  try{await save(next=>setTopicProgress(next,id,{status}));notifySharedProgress(id);await syncTutorTask(id);}
   finally{rememberCamera();render();}
  });
  if($('#notes'))$('#notes').oninput=e=>{
@@ -708,6 +792,9 @@ function editNode(type,id){const n=id?node(id):null;const boardId=current;modal(
  });
 }
 async function action(name){
+ if(name==='open-tutor'){await openTutorTask();return;}
+ if(name==='sync-tutor'){await syncTutorTask(selected);return;}
+ if(name==='tutor-use-local'||name==='tutor-use-remote'){await syncTutorTask(selected,{resolution:name==='tutor-use-local'?'local':'remote'});return;}
  if(!editing&&['add-task','add-subject','edit','move','generate','delete-node','convert-subject','layout','approve-proposal'].includes(name))await setInteractionMode(true);
  if(name==='assistant'){await flushEdits();rememberCamera();assistantOpen=!assistantOpen;drawer=null;revealSelected=true;render();return;}
  if(name==='review-proposal'){await flushEdits();rememberCamera();assistantOpen=true;selected=null;render();return;}
@@ -786,6 +873,7 @@ async function saveReflection(){
   setTopicProgress(next,id,{status:rating,reviewAt:tomorrow.toISOString()});
   next.attempts.push({id:uid(),topicId:id,answer,rating,at:new Date().toISOString()});
  });
+ await syncTutorTask(id);
  inputDrafts.delete(`${id}:answer`);
  render();notify('Reflection saved. Review scheduled for tomorrow.');
 }
@@ -1055,9 +1143,13 @@ async function loadWorkspace(){
  const record=recovery.read();
  if(record)showRecovery(record);
  else if(!workspace.topics.length)starterForm();
+ else syncLinkedTutorTasks();
 }
 
 window.addEventListener('unhandledrejection',event=>{event.preventDefault();notify(event.reason?.message||'Unable to complete this action.');});
+window.addEventListener('focus',()=>syncLinkedTutorTasks());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncLinkedTutorTasks();});
+setInterval(()=>syncLinkedTutorTasks(),15_000);
 try{
  config=await api('/api/config');
  tabId=await claimTab(sessionStorage,navigator.locks,uid,performance.getEntriesByType('navigation')[0]?.type);

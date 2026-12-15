@@ -92,6 +92,7 @@ html,body{height:100%;overflow:hidden}#app{height:100vh;min-height:0}main{displa
 [data-progress="new"]{--progress-border:#484850;--progress-surface:#1a1a20;--progress-header:#24242c;--progress-label:#aaaab8}
 [data-progress="learning"]{--progress-border:#8e703f;--progress-surface:#252119;--progress-header:#332b1d;--progress-label:#edc787}
 [data-progress="confident"]{--progress-border:#507ca5;--progress-surface:#19232e;--progress-header:#203246;--progress-label:#abd0f4}
+[data-progress="mastered"]{--progress-border:#9c7bd4;--progress-surface:#282036;--progress-header:#39294d;--progress-label:#d8bcff}
 [data-progress="complete"]{--progress-border:#4d8b69;--progress-surface:#192820;--progress-header:#233b2c;--progress-label:#a9ddbc}
 .canvas-node[data-progress]{border-color:var(--progress-border);background:var(--progress-surface);transition:background-color .18s,border-color .18s}
 .canvas-node[data-progress] .drag-handle{background:var(--progress-header);color:var(--progress-label);border-bottom-color:var(--progress-border);border-radius:6px 6px 0 0}

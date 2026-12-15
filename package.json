@@ -8,7 +8,8 @@
     "test": "node --test",
     "check": "node scripts/check.mjs",
     "build": "node scripts/build.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:integration": "node scripts/integration-smoke.mjs"
   },
   "engines": {"node": ">=22"},
   "dependencies": {"@supabase/supabase-js": "^2.120.0"}

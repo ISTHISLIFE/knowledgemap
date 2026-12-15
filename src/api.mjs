@@ -5,10 +5,11 @@ import {cloudAuth, publicAccount, supabaseClients, supabaseConfig} from './supab
 import {SupabaseRepository} from './supabase-repository.mjs';
 import {generateStarter} from './starter.mjs';
 import {safeId, text} from '../public/validation.js';
+import {createTutorIntegration,tutorConfig} from './tutor-integration.mjs';
 
 const routes = new Map(Object.entries({
   config:['GET'], session:['GET','POST'], auth:['GET','POST'], workspace:['GET','PUT'],
-  assistant:['POST'], tutor:['POST'], generate:['POST'],
+  assistant:['POST'], tutor:['POST'], generate:['POST'], 'tutor-session':['POST'],
 }));
 
 export function appConfig(env, port) {
@@ -16,7 +17,7 @@ export function appConfig(env, port) {
   if (!['local','supabase'].includes(mode)) throw new Error('ATLAS_STORAGE must be local or supabase.');
   if (mode === 'local') {
     if (env.VERCEL !== undefined) throw new Error('Local workspace storage is unavailable on Vercel.');
-    return {mode,origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`]};
+    return {mode,origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`],tutorIntegration:tutorConfig(env)};
   }
   let origin;
   try { origin = new URL(env.ATLAS_ORIGIN); } catch { /* Report configuration errors below. */ }
@@ -25,11 +26,11 @@ export function appConfig(env, port) {
   if (!origin || origin.origin !== env.ATLAS_ORIGIN || !(origin.protocol === 'https:' || localHttp)) {
     throw new Error('Set ATLAS_ORIGIN to the exact application origin.');
   }
-  return {mode,origins:[origin.origin],supabase:supabaseConfig(env)};
+  return {mode,origins:[origin.origin],supabase:supabaseConfig(env),tutorIntegration:tutorConfig(env)};
 }
 
 function requireRevision(workspace,body) {
-  if (workspace.revision !== body.baseRevision) throw new HttpError(409,'The workspace changed. Reload before using AI.');
+  if (workspace.revision !== body.baseRevision) throw new HttpError(409,'The workspace changed. Reload before continuing.');
 }
 
 async function tutor(workspace,body,generate) {
@@ -46,9 +47,10 @@ async function tutor(workspace,body,generate) {
   return {answer};
 }
 
-export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson}) {
+export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   const auth = clients && cloudAuth(clients);
+  const connectTutor = createTutorIntegration(tutorIntegration,fetchTutor);
   return async (route,req,res) => {
     try {
       const url = requestUrl(req,origins);
@@ -60,7 +62,7 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       }
       const write = req.method !== 'GET';
       if (write) requestUrl(req,origins,true);
-      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:!!generate,storage:auth ? 'Supabase' : 'Local file'});
+      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:!!generate,tutorEnabled:!!connectTutor,storage:auth ? 'Supabase' : 'Local file'});
 
       if (route === 'auth') {
         if (!auth) throw new HttpError(404,'Account sign-in is unavailable in local mode.');
@@ -93,6 +95,10 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       if (route === 'generate') return sendJson(res,200,await generateStarter(body,generate));
       const workspace = await storage.load();
       requireRevision(workspace,body);
+      if (route === 'tutor-session') {
+        if (!connectTutor) throw new HttpError(503,'Configure ATLAS_TUTOR_API_URL and TUTOR_INTEGRATION_TOKEN on the roadmap server to connect the tutor.');
+        return sendJson(res,200,await connectTutor(workspace,body,`${origins[0]}:${session?.user.id ?? 'local'}`));
+      }
       const result = await (route === 'assistant' ? assistantResponse(workspace,body,generate) : tutor(workspace,body,generate));
       return sendJson(res,200,result);
     } catch (error) {

@@ -25,6 +25,24 @@ Scroll over the canvas to zoom around the pointer (0.1%–1600%), drag empty spa
 
 Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. Settings contains the Quest/Cards view switch, Today, Habits and New roadmap. Task details include **Convert task to subject**, which preserves notes, resources, reflections and arrows while adding a child roadmap.
 
+## Learn in the separate tutor
+
+Open a saved task and click **Learn in tutor**. Atlas submits the task title and its description (the learning objective) to [Morrow](https://github.com/ISTHISLIFE/tutor) and opens the prepared lesson in a new tab. There is no second form to submit. An unchanged task resumes its previous lesson; changing the title or description creates a fresh lesson with the same shared progress. Custom tasks require an AI provider configured in the tutor's Settings.
+
+Generate a random token, for example with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Put the same `TUTOR_INTEGRATION_TOKEN` in both apps' private `.env` files. In Atlas, also set:
+
+```dotenv
+ATLAS_TUTOR_API_URL=http://127.0.0.1:8000
+ATLAS_TUTOR_URL=http://127.0.0.1:5173
+TUTOR_INTEGRATION_TOKEN=your-generated-secret
+```
+
+Start the tutor with `npm run dev` in its own checkout and Atlas with `npm start`. For a built tutor served by FastAPI, change `ATLAS_TUTOR_URL` to `http://127.0.0.1:8000`. URLs are exact origins without trailing slashes. Only the Atlas server receives the token; browsers receive an opaque session URL. The task description is passed in full up to 4,000 characters. Older, longer descriptions must be shortened explicitly before launch.
+
+Both apps provide **Not learnt**, **Learning**, **Competent**, and **Mastered** self-ratings. Atlas saves a chosen rating immediately and attempts to sync it to connected tutor sessions. Ratings sync again on returning to Atlas, on task selection, and every 15 seconds while the roadmap is visible and no input or dialog is active. **Sync tutor progress** retries manually. If both apps changed the rating, task details let you choose which to keep. Leave the roadmap open for automatic sync; offline changes retry when it is reopened. Linked task placements share ratings; notes, completion, and assessment scores retain their existing behavior.
+
+The integration uses a versioned API rather than importing tutor internals or sharing databases. See [ROADMAP_TUTOR_CONTRACT.md](ROADMAP_TUTOR_CONTRACT.md). The tutor currently has a single-user browser API; use this connection locally or behind a private access boundary. A public multi-user site needs tutor accounts, session ownership checks, and authenticated browser launches before exposing sessions to users.
+
 ## Backups and recovery
 
 Use **Settings → Export backup** to save a workspace before upgrades. A validated import replaces the workspace in one save and preserves existing topic links. The reader supports schema versions 1 and 2. Version 1 roadmaps are presented as subjects under the root. Use the backup UI to move local data into an account after setup.
@@ -40,6 +58,8 @@ npm test
 npm run check
 npm run build
 npm run smoke
+# With the tutor checked out alongside this repository, and its Python dependencies installed:
+npm run test:integration -- ../tutor
 ```
 
 The build writes the static app to `dist/`. The smoke test starts a disposable loopback server and tests against synthetic data. See [DEPLOYMENT.md](DEPLOYMENT.md) for cloud setup, integration checks, and current limits.

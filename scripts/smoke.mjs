@@ -60,7 +60,7 @@ try {
   assert.equal(html.status,200);
   assert.match(html.headers.get('content-security-policy'),/script-src 'self'/);
   assert.match(await html.text(),/src="\/app.js"/);
-  assert.deepEqual(await json('/api/config'),{mode:'local',aiEnabled:false,storage:'Local file'});
+  assert.deepEqual(await json('/api/config'),{mode:'local',aiEnabled:false,tutorEnabled:false,storage:'Local file'});
   assert.equal((await json('/api/session')).account,null);
   await json('/api/auth','POST',{action:'sign-in'},404);
   await json('/api/workspace','PUT',{},403,{Origin:'https://different.invalid'});

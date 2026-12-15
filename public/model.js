@@ -1,4 +1,5 @@
 import {safeId,TRASH_LIMIT} from './validation.js';
+import {learningLevels} from './learning-progress.js';
 
 // Shared domain helpers. UI coordinates belong to a node, never to its learning history.
 export const boardIds = board => board.sections.flatMap(section => section.topicIds);
@@ -249,7 +250,7 @@ export function ensureTopicIdentities(workspace){
  if(!Array.isArray(workspace.knowledgeTopics))throw new Error('Invalid knowledge topics');
  const records=new Map();
  for(const record of workspace.knowledgeTopics){
-  if(!record||typeof record.id!=='string'||!record.id||records.has(record.id)||typeof record.title!=='string'||!['task','subject'].includes(record.type)||!['new','learning','confident'].includes(record.status)||typeof record.completed!=='boolean')throw new Error('Invalid knowledge topic');
+  if(!record||typeof record.id!=='string'||!record.id||records.has(record.id)||typeof record.title!=='string'||!['task','subject'].includes(record.type)||!learningLevels.includes(record.status)||typeof record.completed!=='boolean')throw new Error('Invalid knowledge topic');
   records.set(record.id,record);
  }
  const placements=new Map();
@@ -301,7 +302,7 @@ export function setTopicProgress(workspace,nodeId,changes){
  const node=workspace.topics.find(n=>n.id===nodeId);
  if(!node||node.type!=='task')throw new Error('Only task progress can be edited directly');
  const record=workspace.knowledgeTopics.find(r=>r.id===node.topicId);
- if(changes.status!==undefined&&!['new','learning','confident'].includes(changes.status))throw new Error('Invalid understanding level');
+ if(changes.status!==undefined&&!learningLevels.includes(changes.status))throw new Error('Invalid understanding level');
  if(changes.completed!==undefined&&typeof changes.completed!=='boolean')throw new Error('Invalid completion');
  for(const key of ['status','completed','reviewAt'])if(changes[key]!==undefined)record[key]=changes[key];
  return ensureTopicIdentities(workspace);
@@ -355,7 +356,7 @@ export function nodeReadiness(board,item,resolve,workspace){
   }
  }
  if(blockers.length)return {state:'blocked',label:'Blocked',blockers};
- if(item.status==='learning'||item.status==='confident'||item.notes?.trim())return {state:'in-progress',label:'In progress',blockers:[]};
+ if(item.status==='learning'||item.status==='confident'||item.status==='mastered'||item.notes?.trim())return {state:'in-progress',label:'In progress',blockers:[]};
  return {state:'ready',label:'Ready',blockers:[]};
 }
 

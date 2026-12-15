@@ -2,7 +2,7 @@
 
 ## Environment
 
-Use Node.js 22 or later. In Vercel, select the **Other** framework preset and the repository root. [vercel.json](vercel.json) sets `npm run build` and `dist/` as the static output. Vercel serves the seven functions under `/api/` from [api/](api/). Set the environment for every deployment that will serve Atlas.
+Use Node.js 22 or later. In Vercel, select the **Other** framework preset and the repository root. [vercel.json](vercel.json) sets `npm run build` and `dist/` as the static output. Vercel serves the functions under `/api/` from [api/](api/). Set the environment for every deployment that will serve Atlas.
 
 | Variable | Where and what to set |
 | --- | --- |
@@ -12,6 +12,9 @@ Use Node.js 22 or later. In Vercel, select the **Other** framework preset and th
 | `SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_…` key. Queries use the signed-in user's bearer token and database RLS. Keep service-role and secret keys out of Atlas configuration. |
 | `OPENAI_API_KEY` | Optional server-side credential for the Responses API. Set this together with `OPENAI_MODEL`. |
 | `OPENAI_MODEL` | A Responses API model available to the account. Enable it together with the API key. |
+| `ATLAS_TUTOR_API_URL` | Optional trusted tutor API origin, without a trailing slash. Use HTTPS outside loopback. |
+| `ATLAS_TUTOR_URL` | Browser-facing tutor origin. Defaults to the API origin; local Vite uses `http://127.0.0.1:5173`. |
+| `TUTOR_INTEGRATION_TOKEN` | Required with the tutor API URL. Must match the tutor server's secret. Never use a browser-prefixed environment variable. |
 | `PORT` | Optional port for `node server.mjs`, default `3002`. |
 | `ATLAS_WORKSPACE_FILE` | Optional local-mode JSON file path. The default is `data/workspace.json`. Point test runs at a disposable file. |
 | `VERCEL` | Vercel's platform marker. If present, local JSON mode is refused. Vercel entry points always require cloud mode. |
@@ -54,6 +57,8 @@ The local suite uses synthetic workspaces and fake provider responses. For a liv
 5. Without OpenAI configured, draft and accept a starter roadmap and open **Today**. With OpenAI configured, test a reviewed draft on the selected board and a tutor request after changing a note. Verify the notes appear after reload and the tutor UI discloses what it sends.
 
 ## Operating limits
+
+The independent tutor connection is suitable for local/private single-user use. Atlas account scoping prevents accidental connection identity collisions, but the tutor browser API does not yet enforce ownership or authenticate browser launches. Do not expose that API as a public multi-user service. Tutor accounts, per-session authorization, and user-bound launch grants are required for the eventual public website. A shared server token alone does not provide browser authorization. API origins must be HTTPS in a hosted setup. Lesson generation must finish within the hosting platform's request duration; the adapter timeout is 120 seconds, while this repository's Vercel function limit is 60 seconds. A background launch-job contract is a future extension for longer lessons.
 
 - One whole-workspace revision is saved at a time. Conflicting edits require reload and manual recovery. Draft approval uses the reviewed workspace revision, so later saves can require a fresh draft. Browser recovery is tab and account scoped. Export durable backups separately.
 - The local JSON repository supports one server process. Supabase mode uses one JSONB workspace per account and an atomic revision match. Workspace request bodies are limited to 2 MB. Larger workspaces need a storage and concurrency redesign.

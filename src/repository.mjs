@@ -4,10 +4,11 @@ import {migrateWorkspace,validateHierarchy} from '../public/model.js';
 import {validateProposal} from '../public/proposals.js';
 import {calendarDate, list, MAX_REVISION, object, OBJECTIVE_LIMIT, position, revision, safeId, text, timestamp, TRASH_LIMIT, validateAcyclic, validateEdges, WORKSPACE_BYTES} from '../public/validation.js';
 import {HttpError} from './http.mjs';
+import {learningLevels,validTutorProgress} from '../public/learning-progress.js';
 
 const optional = (value, check) => value === undefined || check(value);
 const dueDate = value => value === null || timestamp(value);
-const status = value => ['new','learning','confident'].includes(value);
+const status = value => learningLevels.includes(value);
 const type = value => ['task','subject'].includes(value);
 const title = value => text(value,200,true);
 const storedText = value => typeof value === 'string';
@@ -75,7 +76,7 @@ function validateAttempts(attempts, nodes) {
   const ids = new Set();
   for (const attempt of attempts) {
     if (!object(attempt) || !taskIds.has(attempt.topicId) || !text(attempt.answer,30_000,true) ||
-        !timestamp(attempt.at) || !['learning','confident'].includes(attempt.rating) ||
+        !timestamp(attempt.at) || !status(attempt.rating) ||
         (attempt.id !== undefined && (!safeId(attempt.id) || ids.has(attempt.id)))) throw new Error('Invalid reflection');
     if (attempt.id !== undefined) ids.add(attempt.id);
   }
@@ -153,7 +154,8 @@ export function validateWorkspace(input) {
     unique(input.knowledgeTopics,'knowledge topic');
     for (const record of input.knowledgeTopics) {
       if (!title(record.title) || !type(record.type) || !status(record.status) || typeof record.completed !== 'boolean' ||
-          !optional(record.reviewAt,dueDate) || !optional(record.sourceNodeId,safeId)) throw new Error('Invalid knowledge topic');
+          !optional(record.reviewAt,dueDate) || !optional(record.sourceNodeId,safeId) ||
+          !optional(record.tutorProgress,validTutorProgress)) throw new Error('Invalid knowledge topic');
     }
   }
   if (input.habits !== undefined) {
