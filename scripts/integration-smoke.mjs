@@ -70,6 +70,9 @@ try{
   const sid=new URL(launch.url).searchParams.get('session');
   let session=await tutorApi('sessions/'+sid);
   assert.equal(session.topic,'Neural networks');assert.equal(session.description,'');assert.equal(session.progress.value,'not_learnt');
+  assert.deepEqual(session.messages.map(message=>message.role),['user','assistant']);
+  assert.ok(session.messages[0].content.includes(session.topic));
+  assert.ok(session.messages[1].content.includes(session.sections[0].content));
   assert.equal((await connect(id,'launch')).url,launch.url);
   await tutorApi(`sessions/${sid}/progress`,'PATCH',{value:'mastered',expected_revision:0});
   const pull=await connect(id);assert.equal(pull.status,'mastered');await accept(id,pull);
