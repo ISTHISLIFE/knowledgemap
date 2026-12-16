@@ -1,5 +1,6 @@
 import http from 'node:http';
 import {DevAuth} from './src/dev-auth.mjs';
+import {SharedProviderSettings} from './src/shared-provider.mjs';
 import {ProviderSettings} from './src/provider.mjs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +22,7 @@ const repository = config.mode === 'local'
   : undefined;
 const clients = config.supabase && supabaseClients(config.supabase);
 const devAuth=config.mode==='local'&&process.env.ATLAS_AUTH!=='none'?new DevAuth(path.join(root,'data/dev-sessions.json')):undefined;
-const api = createApi({...config,devAuth,repository,clients,generate:openAI(process.env),provider:config.mode==='local'?new ProviderSettings(path.join(root,'data/ai-provider.json'),process.env):undefined});
+const api = createApi({...config,devAuth,repository,clients,generate:openAI(process.env),provider:config.mode==='local'?(config.tutorIntegration&&process.env.ATLAS_SHARED_AI!=='false'?new SharedProviderSettings(config.tutorIntegration):new ProviderSettings(path.join(root,'data/ai-provider.json'),process.env)):undefined});
 const pageHeaders={...securityHeaders,'Content-Security-Policy':securityHeaders['Content-Security-Policy'].replace("frame-src 'self'","frame-src 'self'"+(config.tutorIntegration?' '+config.tutorIntegration.publicOrigin:''))};
 const contentTypes = {'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 

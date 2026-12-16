@@ -5,6 +5,7 @@ export async function mountProviderSettings(root,{api,onSaved}){
   try{settings=await api('/api/ai-provider');}
   catch(error){if(root.isConnected)root.textContent=error.message;return;}
   if(!root.isConnected)return;
+  if(settings.available===false){root.textContent=settings.message;return;}
   root.innerHTML=`<form id="ai-provider-form">
     <label class="field">Provider<select name="preset"><option value="custom">Custom / compatible API</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option><option value="ollama">Ollama</option></select></label>
     <label class="field">API base URL<input name="baseUrl" type="url" maxlength="1000" required placeholder="https://api.openai.com/v1"></label>
@@ -15,7 +16,7 @@ export async function mountProviderSettings(root,{api,onSaved}){
     <label class="complete-toggle"><input type="checkbox" name="clearKey">Remove saved key</label>
     <label class="complete-toggle"><input type="checkbox" name="noKey">No API key required</label>
     <label class="complete-toggle"><input type="checkbox" name="enabled">Enable AI</label>
-    <p class="muted">These settings control the roadmap assistant. The tutor has its own AI provider settings in Tutor → Settings → General.</p>
+    <p class="muted">${settings.source==='shared'?'Shared by the roadmap and tutor. Save once here or in Tutor Settings; your key persists across sign-out and server restarts.':'These settings control the roadmap assistant. Connect the tutor to share AI settings between both apps.'}</p>
     <div class="arrow-actions"><button type="button" class="secondary" id="test-ai-provider">Test connection</button><button type="submit" class="primary">Save AI settings</button></div>
     <p id="ai-provider-message" role="status" aria-live="polite"></p>
   </form>`;

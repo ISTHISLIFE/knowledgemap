@@ -63,6 +63,14 @@ async function accept(id,result){
 }
 try{
   await servers();
+  const draft={baseUrl:'https://api.openai.com/v1',model:'shared-test-model',protocol:'responses',apiKey:'integration-fake-key',clearKey:false,noKey:false,enabled:false};
+  const shared=await atlas('ai-provider','PUT',draft);
+  assert.equal(shared.source,'shared');assert.equal(shared.hasKey,true);
+  assert.ok(!JSON.stringify(shared).includes(draft.apiKey));
+  assert.equal((await tutorApi('provider')).model,draft.model);
+  // Saving from Tutor must also update Roadmap without reentering the key.
+  await tutorApi('provider','PUT',{provider:'openai',api_base:draft.baseUrl,model:'updated-shared-model',protocol:'chat',enabled:false});
+  assert.equal((await atlas('ai-provider')).model,'updated-shared-model');
   workspace=await atlas('workspace');
   const task=workspace.topics.find(n=>n.type==='task'),id=task.id;
   task.title='Neural networks';task.objective='';setTopicProgress(workspace,id,{status:'new'});await save();
@@ -86,6 +94,9 @@ try{
   assert.equal((await tutorApi(`sessions/${sid}/progress`)).value,'competent');
   // Keep the database and workspace but restart both processes.
   await stop();await servers();
+  const persisted=await atlas('ai-provider');
+  assert.equal(persisted.model,'updated-shared-model');assert.equal(persisted.hasKey,true);
+  assert.equal((await tutorApi('provider')).has_api_key,true);
   workspace=await atlas('workspace');assert.equal(workspace.topics.find(n=>n.id===id).status,'confident');
   assert.equal((await connect(id,'launch')).url,launch.url);
   assert.equal((await tutorApi(`sessions/${sid}/progress`)).value,'competent');
@@ -93,7 +104,7 @@ try{
   const updated=await connect(id,'launch');assert.notEqual(updated.url,launch.url);assert.equal(updated.progress.value,'competent');
   workspace.topics.find(n=>n.id===id).objective='A custom description that requires AI';await save();
   await atlas('tutor-session','POST',{topicId:id,action:'launch',baseRevision:workspace.revision},503);
-  console.log('Integration smoke passed: launch/resume, both rating directions, conflicts, persistence across server restarts, changed task context, and provider errors.');
+  console.log('Integration smoke passed: launch/resume, both rating directions, conflicts, shared API keys in both directions across server restarts, changed task context, and provider errors.');
 }finally{
   await stop();
   if(path.dirname(path.resolve(directory))!==path.resolve(tmpdir()))throw new Error('Refusing cleanup outside the temporary directory.');
