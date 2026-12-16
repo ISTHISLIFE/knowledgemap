@@ -4,6 +4,10 @@ Atlas is a personal learning workspace with a nested roadmap canvas, topic notes
 
 ## Local development
 
+Local runs open an account screen. Choose **Continue as Developer** to use the development account; no password is required. **Settings → Account → Sign out** ends the current session. Sessions persist across browser and server restarts for 30 days, and signing out revokes the session on the server. The development account owns the existing local workspace, so existing roadmaps and tutor links continue to work. Session tokens are kept in HttpOnly cookies; only their hashes are stored in the ignored `data/dev-sessions.json` file.
+
+Google and email are displayed as future sign-in options. Development authentication is a local testing adapter using the same session/account interface as cloud authentication. It is not a public identity provider, and currently exposes one local account. Cloud deployments continue to use Supabase authentication. `ATLAS_AUTH=none` disables the development sign-in screen for isolated legacy tests; normal local runs enable it by default. The standalone tutor remains a single-user local service; user authorization for its browser API is a separate production milestone.
+
 Use Node.js 22 or later. Run these commands in PowerShell to open Atlas on port 3002 with a disposable workspace and the built-in linear algebra example.
 
 ```powershell

@@ -38,7 +38,7 @@ async function servers(){
   const tutorServer=start(process.env.PYTHON ?? 'python',['-m','uvicorn','server.main:app','--host','127.0.0.1','--port',String(tutorPort)],tutor,{
     TUTOR_DB_PATH:path.join(directory,'tutor.db'),TUTOR_PROVIDER_CONFIG_PATH:path.join(directory,'provider.json'),
     TUTOR_INTEGRATION_TOKEN:token,TUTOR_API_KEY:'',TUTOR_LOCAL_PROVIDER:'false'});
-  const roadmapServer=start(process.execPath,['server.mjs'],root,{ATLAS_STORAGE:'local',PORT:String(roadmapPort),
+  const roadmapServer=start(process.execPath,['server.mjs'],root,{ATLAS_STORAGE:'local',ATLAS_AUTH:'none',PORT:String(roadmapPort),
     ATLAS_WORKSPACE_FILE:path.join(directory,'workspace.json'),ATLAS_TUTOR_API_URL:tutorOrigin,ATLAS_TUTOR_URL:tutorOrigin,TUTOR_INTEGRATION_TOKEN:token});
   await Promise.all([ready(tutorOrigin,'/api/status',tutorServer),ready(roadmapOrigin,'/api/config',roadmapServer)]);
 }

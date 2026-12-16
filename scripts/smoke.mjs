@@ -15,7 +15,7 @@ const port = Number(process.argv[2] ?? 3177);
 const origin = `http://127.0.0.1:${port}`;
 const directory = await mkdtemp(path.join(tmpdir(),'atlas-smoke-'));
 const file = path.join(directory,'workspace.json');
-const env = {SystemRoot:process.env.SystemRoot,ATLAS_STORAGE:'local',ATLAS_WORKSPACE_FILE:file,PORT:String(port)};
+const env = {SystemRoot:process.env.SystemRoot,ATLAS_STORAGE:'local',ATLAS_AUTH:'none',ATLAS_WORKSPACE_FILE:file,PORT:String(port)};
 const server = spawn(process.execPath,['server.mjs'],{env,windowsHide:true,stdio:['ignore','pipe','inherit']});
 
 const request = (route,method='GET',body,headers={}) => fetch(origin+route,{

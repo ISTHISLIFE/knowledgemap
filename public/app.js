@@ -964,8 +964,8 @@ function moveTaskDialog(){
 
 function settings(){
  const trashCount=workspace.trash?.length??0;
- modal(`<h2>Your knowledge base</h2><p>${account?'Your workspace is stored in your Atlas account.':'This workspace uses local file storage.'}</p>
- ${account?`<div class="settings-row"><strong>Account</strong><span>${esc(account.email)}</span></div><button class="secondary" id="sign-out">Sign out</button>`:''}
+ modal(`<h2>Your knowledge base</h2><p>${account?.provider==='development'?'Your workspace is saved locally for your development account.':account?'Your workspace is stored in your Atlas account.':'This workspace uses local file storage.'}</p>
+ ${account?`<div class="settings-row"><strong>Account</strong><span>${esc(account.name||account.email)}</span></div><button class="secondary" id="sign-out">Sign out</button>`:''}
  <div class="settings-row"><strong>AI</strong><span>${config.aiEnabled?'Connected':'Unavailable'}</span></div>
  ${config.mode==='local'?'<details><summary>AI API settings</summary><div id="ai-provider-settings"></div></details>':'<p class="muted">AI API settings are managed by this deployment.</p>'}
  <h3>Workspace</h3>
@@ -1109,6 +1109,17 @@ function showRecovery(record,stale=false){
 }
 
 function renderAuth(token=''){
+ if(config.devAccount){
+  $('#app').innerHTML=`<main class="account-screen"><section class="account-card"><h1>Atlas</h1><h2>Sign in to your workspace</h2><p>Your roadmaps, notes and progress stay with your account.</p><button class="primary wide" id="dev-sign-in">Continue as Developer</button><p class="muted">Development account · for local testing</p><div class="arrow-actions"><button class="secondary" disabled>Google · coming later</button><button class="secondary" disabled>Email · coming later</button></div><p id="auth-message" role="status"></p></section></main>`;
+  $('#dev-sign-in').onclick=async event=>{
+   const button=event.currentTarget;button.disabled=true;$('#auth-message').textContent='Signing in…';
+   try{const result=await changeAccount({action:'dev-sign-in'});account=result.account;await loadWorkspace();}
+   catch(error){if($('#auth-message'))$('#auth-message').textContent=error.message;else notify(error.message);}
+   finally{button.disabled=false;}
+  };
+  return;
+ }
+
  $('#app').innerHTML=`<main class="account-screen"><section class="account-card">
  <h1>Atlas</h1><h2>${token?'Confirm your email':'Open your workspace'}</h2>
  <p id="auth-message" role="status"></p>
@@ -1166,10 +1177,10 @@ try{
  if(confirmation)window.history.replaceState(null,'',location.pathname);
  if(config.mode==='supabase'&&confirmation)renderAuth(confirmation);
  else{
-  if(config.mode==='supabase')({account}=await sessionClient.open());
+  if(config.mode==='supabase'||config.devAccount)({account}=await sessionClient.open());
   await loadWorkspace();
  }
 }catch(error){
- if(config?.mode==='supabase'&&error.status===401)renderAuth();
+ if((config?.mode==='supabase'||config?.devAccount)&&error.status===401)renderAuth();
  else $('#app').innerHTML=`<p class="loading">Unable to open the knowledge base: ${esc(error.message)}. Reload to retry.</p>`;
 }
