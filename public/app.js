@@ -1,7 +1,7 @@
 import {connectionNeighborhood,popupPosition,WorkspaceHistory,clampZoom,wheelZoom,zoomOrigin,fittedCamera} from './ergonomics.js';
 import {routeConnections} from './routing.js';
 import {approveProposal,installProposal,proposalBoard} from './proposals.js';
-import {convertTaskToSubject,completionResolver,fixedLevelPositions,snapLevelPosition,nodeReadiness,setTopicProgress,linkNodeTopic,boardIds,pathToBoard,descendantTasks,moveTask,removeNode,restoreLastNode,emptyTrash,questLayoutPositions,treeLayoutPositions} from './model.js';
+import {convertTaskToSubject,completionResolver,fixedLevelPositions,snapLevelPosition,nodeReadiness,setTopicProgress,boardIds,pathToBoard,descendantTasks,moveTask,removeNode,restoreLastNode,emptyTrash,questLayoutPositions,treeLayoutPositions} from './model.js';
 import {claimTab,recoveryState,recoveryStore,WorkspaceWriter} from './persistence.js';
 import {addStarter,validateStarter} from './onboarding.js';
 import {todayRecommendations} from './today.js';
@@ -308,7 +308,7 @@ function assistantPanel(){
  return `<aside class="assistant-panel" aria-label="Roadmap chatbot">
   <div class="drawer-heading"><h2>Roadmap assistant</h2><button data-action="assistant" aria-label="Close chatbot">×</button></div>
   <p class="assistant-context">Working in ${esc(board().title)}${selected?` · Selected: ${esc(node(selected)?.title)}`:''}</p>
-  <div class="assistant-navigation"><label class="field">Navigate to subject<select id="assistant-subject">${workspace.roadmaps.map(item=>`<option value="${esc(item.id)}" ${item.id===current?'selected':''}>${esc(pathToBoard(workspace,item.id).map(parent=>parent.title).join(' / '))}</option>`).join('')}</select></label><button class="secondary" id="assistant-go">Open</button></div>
+  <div class="assistant-navigation"><label class="field">Navigate to subject<select id="assistant-subject">${workspace.roadmaps.map(item=>`<option value="${esc(item.id)}" ${item.id===current?'selected':''}>${esc(pathToBoard(workspace,item.id).map(parent=>parent.title).join(' / '))}</option>`).join('')}</select></label></div>
   <div class="assistant-body">${config.aiEnabled?'':`<div class="notice">AI needs OPENAI_API_KEY and OPENAI_MODEL in the server’s .env file, then a restart. Subject navigation is available.</div>`}
   <div class="assistant-messages" role="log" aria-label="Conversation">${conversation.length?conversation.map(item=>`<div class="assistant-message ${item.role}"><span>${item.role==='user'?'You':'Atlas'}</span><p>${esc(item.text)}</p></div>`).join(''):'<p class="muted">Ask me to open a subject, draft connected tasks, or refine a pink proposal. For example, “Create a practical path through vector operations.”</p>'}${assistantBusy?'<p class="muted" role="status">Working on your request…</p>':''}</div>
   ${proposal?`<section class="draft-review"><h3>${proposal.tasks.length} proposed tasks</h3><p>Pink nodes remain drafts until you approve them. Click a node to edit its text.</p><ol>${proposal.tasks.map(task=>`<li><button data-select="${esc(task.id)}">${esc(task.title)}</button></li>`).join('')}</ol><div class="arrow-actions"><button class="primary" data-action="approve-proposal" ${disabled}>Approve tasks</button><button class="secondary" data-action="retry-proposal" ${disabled}>Retry</button><button class="secondary" data-action="discard-proposal" ${disabled}>Discard</button></div></section>`:''}
@@ -361,12 +361,20 @@ async function discardCurrentProposal(){
  notify('Draft discarded.');
 }
 function bindAssistant(){
- if($('#assistant-message'))$('#assistant-message').oninput=event=>assistantInput=event.target.value;
+ if($('#assistant-message')){
+  $('#assistant-message').oninput=event=>assistantInput=event.target.value;
+  $('#assistant-message').onkeydown=event=>{
+   if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
+   event.preventDefault();
+   const send=$('#assistant-form button[value="chat"]');
+   if(!event.repeat&&!assistantBusy&&send&&!send.disabled)$('#assistant-form').requestSubmit(send);
+  };
+ }
  if($('#assistant-form'))$('#assistant-form').onsubmit=safely(async event=>{
   event.preventDefault();
   await sendAssistant(assistantInput,event.submitter?.value||'chat');
  });
- if($('#assistant-go'))$('#assistant-go').onclick=safely(async()=>{
+ if($('#assistant-subject'))$('#assistant-subject').onchange=safely(async()=>{
   const id=$('#assistant-subject').value;
   await navigate(id);assistantOpen=true;selected=null;render();
  });
@@ -767,7 +775,7 @@ function editedObjective(field){
  if(field.value.length>OBJECTIVE_LIMIT)throw new Error('Enter an objective of 4,000 characters or fewer.');
  return field.value;
 }
-function editNode(type,id){const n=id?node(id):null;const boardId=current;modal(`<h2>${n?'Edit':'Add'} ${type}</h2><form id="node-form"><label class="field">Name<input name="title" value="${esc(n?.title||'')}" maxlength="200" required autofocus></label><label class="field">${type==='subject'?'Scope of this subject':'Task or learning objective'}<textarea name="objective" rows="2" maxlength="${OBJECTIVE_LIMIT}">${esc(n?.objective||'')}</textarea></label><label class="field">Shared topic<select name="sharedTopic"><option value="">${n?'Keep current topic':'Create a separate topic'}</option>${workspace.knowledgeTopics.filter(record=>record.type===type).map(record=>`<option value="${esc(record.id)}">${esc(record.title)} · ${record.completed?'Complete':status(record.status)}</option>`).join('')}</select></label><p class="muted">Choose an existing topic to share its learning progress. Each placement keeps its own notes and arrows.</p><label class="field">Icon (symbol or emoji)<input name="icon" maxlength="16" value="${esc(n?.icon||'')}" placeholder="${esc(nodeIcon(n||{title:'',type}))}"></label><label class="field">Introduction<textarea name="lesson" rows="3" maxlength="30000">${esc(n?.lesson||'')}</textarea></label>${type==='subject'?'<p class="muted">This subject contains its own roadmap. Open it to add tasks and more subjects.</p>':''}<button class="primary wide">Save ${type}</button></form>`);
+function editNode(type,id){const n=id?node(id):null;const boardId=current;modal(`<h2>${n?'Edit':'Add'} ${type}</h2><form id="node-form"><label class="field">Name<input name="title" value="${esc(n?.title||'')}" maxlength="200" required autofocus></label><label class="field">${type==='subject'?'Scope of this subject':'Task or learning objective'}<textarea name="objective" rows="2" maxlength="${OBJECTIVE_LIMIT}">${esc(n?.objective||'')}</textarea></label><label class="field">Icon (symbol or emoji)<input name="icon" maxlength="16" value="${esc(n?.icon||'')}" placeholder="${esc(nodeIcon(n||{title:'',type}))}"></label><label class="field">Introduction<textarea name="lesson" rows="3" maxlength="30000">${esc(n?.lesson||'')}</textarea></label>${type==='subject'?'<p class="muted">This subject contains its own roadmap. Open it to add tasks and more subjects.</p>':''}<button class="primary wide">Save ${type}</button></form>`);
  $('#node-form').onsubmit=safely(async event=>{
   event.preventDefault();const data=new FormData(event.currentTarget),title=data.get('title').trim();
   const objective=editedObjective(event.currentTarget.elements.objective);
@@ -779,7 +787,6 @@ function editNode(type,id){const n=id?node(id):null;const boardId=current;modal(
    if(!item)throw new Error('This roadmap or node changed. Try again.');
    const objectiveChanged=objective!==undefined&&objective!==item.objective;
    Object.assign(item,{title,objective:objective??item.objective,lesson:data.get('lesson'),icon:data.get('icon').trim()});
-   if(data.get('sharedTopic'))linkNodeTopic(next,item.id,data.get('sharedTopic'));
    if(type==='subject'){
     const child=next.roadmaps.find(roadmap=>roadmap.id===item.childRoadmapId);
     child.title=title;
@@ -966,7 +973,7 @@ function settings(){
  <div class="settings-tools">
  <button class="secondary" id="settings-today" aria-pressed="${mode==='today'}">${mode==='today'?'Return to roadmap':'Today'}</button>
  <button class="secondary" id="settings-habits">Habits</button>
- <button class="secondary" id="settings-roadmap">New roadmap</button></div>
+</div>
  <p class="muted" id="settings-save-state">${esc(writer.label)}</p>
  <h3>History & recovery</h3><div class="arrow-actions">
  <button class="secondary" id="history-undo" ${history.undo.length?'':'disabled'}>Undo change</button>
@@ -983,7 +990,7 @@ function settings(){
   await setLayout(button.dataset.settingsLayout);
   document.querySelectorAll('[data-settings-layout]').forEach(item=>item.setAttribute('aria-pressed',String(item.dataset.settingsLayout===layoutStyle)));
  }));
- for(const [id,name] of [['settings-today','today'],['settings-habits','habits'],['settings-roadmap','generate']]){
+ for(const [id,name] of [['settings-today','today'],['settings-habits','habits']]){
   $('#'+id).onclick=safely(async()=>{$('#modal').close();await action(name);});
  }
  if($('#sign-out'))$('#sign-out').onclick=safely(async event=>{

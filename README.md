@@ -1,6 +1,6 @@
 # Atlas
 
-Atlas is a personal learning workspace with a nested roadmap canvas, topic notes and resources, reflections, and a Today view. Start with a learning goal, review a starter roadmap, and choose **Start learning** to save it and open the first activity. **New roadmap** is available in Settings. You can also add tasks and subjects manually.
+Atlas is a personal learning workspace with a nested roadmap canvas, topic notes and resources, reflections, and a Today view. Start with a learning goal, review a starter roadmap, and choose **Start learning** to save it and open the first activity. You can also add tasks and subjects manually.
 
 ## Local development
 
@@ -23,7 +23,7 @@ Scroll over the canvas to zoom around the pointer (0.1%–1600%), drag empty spa
 
 **Learning** mode locks positions and arrows. **Edit** mode enables prerequisite editing and horizontal placement on a grid. Ready, blocked, in-progress and complete states explain the next available steps. Unfinished subject prerequisites block dependent tasks in both modes.
 
-Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. Settings contains the Quest/Cards view switch, Today, Habits and New roadmap. Task details include **Convert task to subject**, which preserves notes, resources, reflections and arrows while adding a child roadmap.
+Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. Settings contains the Quest/Cards view switch, Today and Habits. Task details include **Convert task to subject**, which preserves notes, resources, reflections and arrows while adding a child roadmap.
 
 ## Learn in the separate tutor
 
