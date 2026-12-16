@@ -1,0 +1,9 @@
+dialog.embedded-tutor{position:fixed;inset:0;margin:auto;width:calc(100vw - 32px);max-width:1800px;height:calc(100dvh - 32px);max-height:none;padding:0;border:1px solid #454550;border-radius:12px;background:#111419;color:#eeeef5;overflow:hidden;box-shadow:0 24px 100px #0009}
+dialog.embedded-tutor[open]{display:flex;flex-direction:column}
+.embedded-tutor::backdrop{background:#05080cce;backdrop-filter:blur(4px)}
+.embedded-tutor header{display:flex;align-items:center;gap:24px;padding:12px 20px;border-bottom:1px solid #363c46;flex-shrink:0;background:#191d24}
+.embedded-tutor h2{font:500 15px/1.4 system-ui,sans-serif;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.embedded-tutor header button{flex-shrink:0;padding:10px 14px;border:1px solid #515a66;border-radius:6px;background:#242b34;color:#e6efea;font:14px system-ui,sans-serif;cursor:pointer}
+.embedded-tutor header button:hover{background:#343e49}.embedded-tutor header button:focus-visible{outline:2px solid #b4e1c6;outline-offset:2px}
+.embedded-tutor iframe{width:100%;flex:1;min-height:0;border:0;background:#111419}
+@media(max-width:650px){dialog.embedded-tutor{width:100vw;height:100dvh;border:0;border-radius:0}.embedded-tutor header{gap:12px;padding:8px 12px}.embedded-tutor h2{font-size:13px}.embedded-tutor header button{font-size:13px;padding:10px}}

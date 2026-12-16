@@ -45,11 +45,11 @@ test('closing the loading tab does not reopen or navigate it when the lesson com
   assert.deepEqual(f.navigated,[]);
 });
 
-test('blocked popups report an actionable error and release their channel',()=>{
+test('a failed view reports an actionable error and releases its channel',()=>{
   let closed=false;
   assert.throws(()=>openTutorLoadingScreen('Task',{
     origin:'http://localhost:3002',makeId:()=> 'blocked',open:()=>null,
     createChannel:()=>({close:()=>closed=true}),
-  }),/Allow popups/);
+  }),/tutor panel/);
   assert.equal(closed,true);
 });

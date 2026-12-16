@@ -1,15 +1,42 @@
-// The loading page paints independently while the roadmap prepares the lesson.
+function embeddedTutor(title,url,onClose){
+  const previous=document.activeElement;
+  const dialog=document.createElement('dialog');
+  dialog.className='embedded-tutor';
+  dialog.setAttribute('aria-label','Tutor: '+title);
+  const header=document.createElement('header');
+  const heading=document.createElement('h2');heading.textContent=title||'Tutor';
+  const back=document.createElement('button');back.textContent='← Back to roadmap';back.type='button';
+  const frame=document.createElement('iframe');frame.title='Tutor lesson';frame.src=url;
+  frame.referrerPolicy='no-referrer';
+  header.append(back,heading);dialog.append(header,frame);document.body.append(dialog);
+  const close=()=>dialog.close();
+  const message=event=>{
+    if(event.source===frame.contentWindow&&event.origin===location.origin&&event.data?.type==='atlas-tutor-close')close();
+  };
+  window.addEventListener('message',message);
+  back.onclick=close;
+  dialog.addEventListener('close',()=>{
+    window.removeEventListener('message',message);dialog.remove();
+    if(previous?.isConnected)previous.focus();
+    onClose();
+  },{once:true});
+  dialog.showModal();back.focus();
+  return {opener:null,get closed(){return !dialog.isConnected;},location:{replace:next=>{frame.src=next;}}};
+}
+
+// The loading page paints inside the roadmap while the lesson is prepared.
 export function openTutorLoadingScreen(title, {
   origin = location.origin,
   makeId = () => crypto.randomUUID(),
-  open = url => window.open(url,'_blank'),
+  onClose = () => {},
+  open = url => embeddedTutor(title,url,onClose),
   createChannel = name => new BroadcastChannel(name),
   watch = callback => setInterval(callback,1000),
   unwatch = timer => clearInterval(timer),
 } = {}) {
   const id=makeId(),channel=createChannel('atlas-tutor-launch:'+id);
   const target=open(new URL('/tutor-loading.html#launch='+encodeURIComponent(id),origin).href);
-  if(!target){channel.close();throw new Error('Allow popups for this roadmap, then click Learn in tutor again.');}
+  if(!target){channel.close();throw new Error('Unable to open the tutor panel. Try again.');}
   target.opener=null;
   let state={title,phase:'loading',message:'Saving your task…'},disposed=false;
   const publish=()=>{if(!disposed)channel.postMessage(state);};

@@ -19,6 +19,7 @@ const repository = config.mode === 'local'
   : undefined;
 const clients = config.supabase && supabaseClients(config.supabase);
 const api = createApi({...config,repository,clients,generate:openAI(process.env)});
+const pageHeaders={...securityHeaders,'Content-Security-Policy':securityHeaders['Content-Security-Policy'].replace("frame-src 'self'","frame-src 'self'"+(config.tutorIntegration?' '+config.tutorIntegration.publicOrigin:''))};
 const contentTypes = {'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 
 http.createServer(async (req,res) => {
@@ -32,7 +33,8 @@ http.createServer(async (req,res) => {
       return sendJson(res,405,{error:'Method not allowed.'});
     }
     const content = await readFile(path.join(root,'public',file));
-    res.writeHead(200,{...securityHeaders,'Content-Type':contentTypes[path.extname(file)] + '; charset=utf-8'});
+    const headers=file==='tutor-loading.html'?{...pageHeaders,'X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':pageHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self'")}:pageHeaders;
+    res.writeHead(200,{...headers,'Content-Type':contentTypes[path.extname(file)] + '; charset=utf-8'});
     res.end(req.method === 'HEAD' ? undefined : content);
   } catch (error) {
     req.resume();

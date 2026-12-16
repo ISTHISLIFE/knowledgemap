@@ -15,7 +15,11 @@ function fail(message){
   $('loading-error').hidden=false;
   $('loading-close').hidden=false;
 }
-$('loading-close').onclick=()=>window.close();
+$('loading-close').textContent=window.parent===window?'Close this tab':'Back to roadmap';
+$('loading-close').onclick=()=>{
+  if(window.parent===window)window.close();
+  else window.parent.postMessage({type:'atlas-tutor-close'},location.origin);
+};
 
 if(!id||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)){
   fail('Open a task in your roadmap and click Learn in tutor to prepare a lesson.');

@@ -56,6 +56,10 @@ try {
   });
   assert.equal((await once(installer,'exit'))[0],1);
 
+  const loader=await request('/tutor-loading.html');
+  assert.equal(loader.status,200);
+  assert.equal(loader.headers.get('x-frame-options'),'SAMEORIGIN');
+  assert.ok(loader.headers.get('content-security-policy').includes("frame-ancestors 'self'"));
   const html=await request('/');
   assert.equal(html.status,200);
   assert.match(html.headers.get('content-security-policy'),/script-src 'self'/);

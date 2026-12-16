@@ -457,7 +457,7 @@ async function syncTutorTask(id,{action='sync',resolution,onStage=()=>{}}={}){
 async function openTutorTask(){
  if(tutorBusy)return;
  const id=selected;
- const loading=openTutorLoadingScreen(node(id)?.title||'Your roadmap task');
+ const loading=openTutorLoadingScreen(node(id)?.title||'Your roadmap task',{onClose:()=>syncLinkedTutorTasks()});
  try{
   const result=await syncTutorTask(id,{action:'launch',onStage:message=>loading.update(message)});
   if(!result?.url)throw new Error('Return to the roadmap and try opening this task again.');
