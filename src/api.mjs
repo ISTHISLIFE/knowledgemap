@@ -8,7 +8,7 @@ import {safeId, text} from '../public/validation.js';
 import {createTutorIntegration,tutorConfig} from './tutor-integration.mjs';
 
 const routes = new Map(Object.entries({
-  config:['GET'], session:['GET','POST'], auth:['GET','POST'], workspace:['GET','PUT'],
+  config:['GET'], 'ai-provider':['GET','PUT','POST'], session:['GET','POST'], auth:['GET','POST'], workspace:['GET','PUT'],
   assistant:['POST'], tutor:['POST'], generate:['POST'], 'tutor-session':['POST'],
 }));
 
@@ -47,7 +47,7 @@ async function tutor(workspace,body,generate) {
   return {answer};
 }
 
-export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch}) {
+export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   const auth = clients && cloudAuth(clients);
   const connectTutor = createTutorIntegration(tutorIntegration,fetchTutor);
@@ -62,7 +62,7 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       }
       const write = req.method !== 'GET';
       if (write) requestUrl(req,origins,true);
-      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:!!generate,tutorEnabled:!!connectTutor,storage:auth ? 'Supabase' : 'Local file'});
+      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:provider?(await provider.public()).configured:!!generate,tutorEnabled:!!connectTutor,storage:auth ? 'Supabase' : 'Local file'});
 
       if (route === 'auth') {
         if (!auth) throw new HttpError(404,'Account sign-in is unavailable in local mode.');
@@ -85,6 +85,12 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       const session = auth ? await auth.identify(req,secure) : null;
       if (route === 'session') return sendJson(res,200,{account:session ? publicAccount(session.user) : null});
       const storage = session ? new SupabaseRepository(clients.caller(session.accessToken),session.user.id) : repository;
+      if(route==='ai-provider'){
+        if(mode!=='local'||!provider)throw new HttpError(404,'AI settings are managed by this deployment.');
+        if(!write)return sendJson(res,200,await provider.public());
+        const body=await readBody(req,16_000);
+        return sendJson(res,200,await (req.method==='PUT'?provider.save(body):provider.test(body)));
+      }
       if (route === 'workspace') {
         if (!write) return sendJson(res,200,await storage.load());
         const {workspace,expectedRevision,replace = false} = await readBody(req);
@@ -92,14 +98,15 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
         return sendJson(res,200,await storage.save(workspace,expectedRevision,{replace}));
       }
       const body = await readBody(req,route === 'assistant' ? 120_000 : 16_000);
-      if (route === 'generate') return sendJson(res,200,await generateStarter(body,generate));
+      const activeGenerate=provider?await provider.generator():generate;
+      if (route === 'generate') return sendJson(res,200,await generateStarter(body,activeGenerate));
       const workspace = await storage.load();
       requireRevision(workspace,body);
       if (route === 'tutor-session') {
         if (!connectTutor) throw new HttpError(503,'Configure ATLAS_TUTOR_API_URL and TUTOR_INTEGRATION_TOKEN on the roadmap server to connect the tutor.');
         return sendJson(res,200,await connectTutor(workspace,body,`${origins[0]}:${session?.user.id ?? 'local'}`));
       }
-      const result = await (route === 'assistant' ? assistantResponse(workspace,body,generate) : tutor(workspace,body,generate));
+      const result = await (route === 'assistant' ? assistantResponse(workspace,body,activeGenerate) : tutor(workspace,body,activeGenerate));
       return sendJson(res,200,result);
     } catch (error) {
       req.resume?.();

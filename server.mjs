@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {ProviderSettings} from './src/provider.mjs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -18,7 +19,7 @@ const repository = config.mode === 'local'
   ? new JsonRepository(process.env.ATLAS_WORKSPACE_FILE ?? path.join(root,'data/workspace.json'),seed)
   : undefined;
 const clients = config.supabase && supabaseClients(config.supabase);
-const api = createApi({...config,repository,clients,generate:openAI(process.env)});
+const api = createApi({...config,repository,clients,generate:openAI(process.env),provider:config.mode==='local'?new ProviderSettings(path.join(root,'data/ai-provider.json'),process.env):undefined});
 const pageHeaders={...securityHeaders,'Content-Security-Policy':securityHeaders['Content-Security-Policy'].replace("frame-src 'self'","frame-src 'self'"+(config.tutorIntegration?' '+config.tutorIntegration.publicOrigin:''))};
 const contentTypes = {'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 

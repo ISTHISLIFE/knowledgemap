@@ -8,6 +8,7 @@ import {todayRecommendations} from './today.js';
 import {createSessionClient} from './session.js';
 import {learningLevels,levelLabels} from './learning-progress.js';
 import {openTutorLoadingScreen} from './tutor-launch.js';
+import {mountProviderSettings} from './provider-settings.js';
 import {BACKUP_BYTES,OBJECTIVE_LIMIT} from './validation.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -966,6 +967,7 @@ function settings(){
  modal(`<h2>Your knowledge base</h2><p>${account?'Your workspace is stored in your Atlas account.':'This workspace uses local file storage.'}</p>
  ${account?`<div class="settings-row"><strong>Account</strong><span>${esc(account.email)}</span></div><button class="secondary" id="sign-out">Sign out</button>`:''}
  <div class="settings-row"><strong>AI</strong><span>${config.aiEnabled?'Connected':'Unavailable'}</span></div>
+ ${config.mode==='local'?'<details><summary>AI API settings</summary><div id="ai-provider-settings"></div></details>':'<p class="muted">AI API settings are managed by this deployment.</p>'}
  <h3>Workspace</h3>
  <div id="settings-layout" class="settings-layout" role="group" aria-label="Node layout">
  <button class="secondary" data-settings-layout="quest" aria-pressed="${layoutStyle==='quest'}">Quest</button>
@@ -990,6 +992,7 @@ function settings(){
   await setLayout(button.dataset.settingsLayout);
   document.querySelectorAll('[data-settings-layout]').forEach(item=>item.setAttribute('aria-pressed',String(item.dataset.settingsLayout===layoutStyle)));
  }));
+ mountProviderSettings($('#ai-provider-settings'),{api,onSaved:async()=>{config=await api('/api/config');notify('AI settings updated.');}});
  for(const [id,name] of [['settings-today','today'],['settings-habits','habits']]){
   $('#'+id).onclick=safely(async()=>{$('#modal').close();await action(name);});
  }

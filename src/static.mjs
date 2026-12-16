@@ -3,4 +3,5 @@ export const staticFiles = [
   'validation.js','persistence.js','onboarding.js','today.js','session.js','learning-progress.js',
   'tutor-launch.js','tutor-loading.html','tutor-loading.css','tutor-loading.js',
   'tutor-embed.css',
+  'provider-settings.js',
 ];
