@@ -87,3 +87,5 @@ Hosted API settings are deployment-managed; `ATLAS_SHARED_AI=false` is only rele
 Existing local roadmaps are not automatically uploaded: export a backup locally, then import it while signed in to the intended hosted Atlas account. For existing tutor sessions/progress, use the tutor's empty-database import procedure before its first hosted request. Keep preview and production databases separate.
 
 These files prepare deployments; they do not create Vercel projects, provision databases, publish the sites, or confirm live HTTPS behavior. Finish the post-deploy verification before sharing pilot access.
+
+For an invitation-only pilot, set `ATLAS_PILOT_EMAILS` to a comma-separated list of allowed account emails. The server rejects other registrations, sign-ins and authenticated API access even if a valid Supabase session exists. Provision the invited account in Supabase Auth before opening the pilot.

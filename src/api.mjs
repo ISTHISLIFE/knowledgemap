@@ -26,7 +26,7 @@ export function appConfig(env, port) {
   if (!origin || origin.origin !== env.ATLAS_ORIGIN || !(origin.protocol === 'https:' || localHttp)) {
     throw new Error('Set ATLAS_ORIGIN to the exact application origin.');
   }
-  return {mode,origins:[origin.origin],supabase:supabaseConfig(env),tutorIntegration:tutorConfig(env)};
+  return {mode,origins:[origin.origin],supabase:supabaseConfig(env),tutorIntegration:tutorConfig(env),...(env.ATLAS_PILOT_EMAILS?{pilotEmails:env.ATLAS_PILOT_EMAILS.split(',').map(email=>email.trim().toLowerCase()).filter(Boolean)}:{})};
 }
 
 function requireRevision(workspace,body) {
@@ -47,7 +47,7 @@ async function tutor(workspace,body,generate) {
   return {answer};
 }
 
-export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider,devAuth}) {
+export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider,devAuth,pilotEmails=[]}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   if(devAuth&&mode!=='local')throw new Error('Development accounts are only available in local mode.');
   const auth = devAuth || clients && cloudAuth(clients);
@@ -77,15 +77,20 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
           res.writeHead(303,{...securityHeaders,Location:`/#confirm=${hash}`});
           return res.end();
         }
-        return sendJson(res,200,await auth.change(req,res,url,await readBody(req,4096)));
+        const body=await readBody(req,4096);
+        if(pilotEmails.length&&['sign-up','sign-in'].includes(body.action)&&!pilotEmails.includes(String(body.email||'').trim().toLowerCase()))throw new HttpError(403,'This private pilot is limited to invited accounts.');
+        return sendJson(res,200,await auth.change(req,res,url,body));
       }
 
       const secure = url.protocol === 'https:';
       if (route === 'session' && write) {
         if (!auth) throw new HttpError(404,'Account sessions are unavailable in local mode.');
-        return sendJson(res,200,{account:publicUser(await auth.refresh(req,res,secure))});
+        const user=await auth.refresh(req,res,secure);
+        if(pilotEmails.length&&!pilotEmails.includes(String(user.email||'').toLowerCase()))throw new HttpError(403,'This private pilot is limited to invited accounts.');
+        return sendJson(res,200,{account:publicUser(user)});
       }
       const session = auth ? await auth.identify(req,secure) : null;
+      if(session&&pilotEmails.length&&!pilotEmails.includes(String(session.user.email||'').toLowerCase()))throw new HttpError(403,'This private pilot is limited to invited accounts.');
       if (route === 'session') return sendJson(res,200,{account:session ? publicUser(session.user) : null});
       const storage = session && mode==='supabase' ? new SupabaseRepository(clients.caller(session.accessToken),session.user.id) : repository;
       if(route==='ai-provider'){

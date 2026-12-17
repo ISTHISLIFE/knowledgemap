@@ -194,3 +194,15 @@ test('tutor sends the committed selected task context only',async()=>{
   assert.equal(context.notes,'Saved before asking');
   assert.doesNotMatch(JSON.stringify(context),/Other private notes/);
 });
+
+
+test('private cloud pilot rejects uninvited registrations and authenticated API access',async()=>{
+ const clients={auth:()=>({getUser:async()=>({data:{user:{id:'other',email:'other@example.com'}}})}),caller:()=>{throw new Error('Uninvited accounts must not reach storage');}};
+ const api=createApi({...appConfig(config),clients,pilotEmails:['owner@example.com']}),send=request(cloud);
+ const signup=await send(api,'auth',{method:'POST',headers:{origin:cloud},body:{action:'sign-up',email:'other@example.com',password:'test-password'}});
+ assert.equal(signup.status,403);
+ const denied=await send(api,'workspace',{headers:{cookie:'__Host-atlas-access=access-fixture'}});
+ assert.equal(denied.status,403);
+ const settings=appConfig({...config,ATLAS_PILOT_EMAILS:'Owner@example.com, second@example.com'});
+ assert.deepEqual(settings.pilotEmails,['owner@example.com','second@example.com']);
+});
