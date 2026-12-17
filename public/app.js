@@ -732,6 +732,7 @@ function bindCanvas(){const viewport=$('#canvas-viewport');if(!viewport)return;
  };
  viewport.onpointerdown=e=>{
   if(e.button!==0||e.target.closest('button,input,.canvas-node,[data-edge-index]'))return;
+  e.preventDefault();
   hidePreview();activeArrow=-1;refreshArrows();
   const start=$('#canvas-world').getBoundingClientRect(),x=e.clientX,y=e.clientY;
   panning=true;viewport.setPointerCapture(e.pointerId);
