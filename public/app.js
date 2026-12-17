@@ -19,6 +19,11 @@ let questPositions = new Map();
 let cardPositions = new Map();
 let assistantOpen=false,assistantBusy=false,assistantInput='';
 let conversation=[];
+const savedDepth=localStorage.getItem('atlas-assistant-depth');
+const savedWidth=Number(localStorage.getItem('atlas-assistant-width'));
+let assistantDepth=['overview','balanced','detailed'].includes(savedDepth)?savedDepth:'balanced';
+let assistantWidth=Number.isInteger(savedWidth)&&savedWidth>=1&&savedWidth<=20?savedWidth:6;
+const depthHints={overview:'Broad concepts and how they connect.',balanced:'Focused concepts and practical skills.',detailed:'Small learning steps, mechanisms and applications.'};
 const inputDrafts=new Map();
 let drawer = null;
 let activeArrow = -1;
@@ -310,7 +315,12 @@ function assistantPanel(){
   <div class="drawer-heading"><h2>Roadmap assistant</h2><button data-action="assistant" aria-label="Close chatbot">×</button></div>
   <p class="assistant-context">Working in ${esc(board().title)}${selected?` · Selected: ${esc(node(selected)?.title)}`:''}</p>
   <div class="assistant-navigation"><label class="field">Navigate to subject<select id="assistant-subject">${workspace.roadmaps.map(item=>`<option value="${esc(item.id)}" ${item.id===current?'selected':''}>${esc(pathToBoard(workspace,item.id).map(parent=>parent.title).join(' / '))}</option>`).join('')}</select></label></div>
-  <div class="assistant-body">${config.aiEnabled?'':`<div class="notice">AI needs OPENAI_API_KEY and OPENAI_MODEL in the server’s .env file, then a restart. Subject navigation is available.</div>`}
+  <div class="assistant-planning" aria-label="Topic planning settings">
+   <label class="field">Depth<select id="assistant-depth" ${disabled}><option value="overview" ${assistantDepth==='overview'?'selected':''}>Overview</option><option value="balanced" ${assistantDepth==='balanced'?'selected':''}>Balanced</option><option value="detailed" ${assistantDepth==='detailed'?'selected':''}>Detailed</option></select></label>
+   <div class="assistant-width"><label for="assistant-width">Width (topics)</label><div><button type="button" id="assistant-narrower" aria-label="Fewer topics" ${assistantBusy||assistantWidth<=1?'disabled':''}>-</button><input id="assistant-width" type="number" min="1" max="20" step="1" value="${assistantWidth}" ${disabled}><button type="button" id="assistant-wider" aria-label="More topics" ${assistantBusy||assistantWidth>=20?'disabled':''}>+</button></div></div>
+  </div>
+  <p class="assistant-planning-hint" id="assistant-depth-hint">${depthHints[assistantDepth]}</p>
+  <div class="assistant-body">${config.aiEnabled?'':`<div class="notice">Configure a provider in Settings to use AI. Subject navigation is available.</div>`}
   <div class="assistant-messages" role="log" aria-label="Conversation">${conversation.length?conversation.map(item=>`<div class="assistant-message ${item.role}"><span>${item.role==='user'?'You':'Atlas'}</span><p>${esc(item.text)}</p></div>`).join(''):'<p class="muted">Ask me to open a subject, draft connected tasks, or refine a pink proposal. For example, “Create a practical path through vector operations.”</p>'}${assistantBusy?'<p class="muted" role="status">Working on your request…</p>':''}</div>
   ${proposal?`<section class="draft-review"><h3>${proposal.tasks.length} proposed tasks</h3><p>Pink nodes remain drafts until you approve them. Click a node to edit its text.</p><ol>${proposal.tasks.map(task=>`<li><button data-select="${esc(task.id)}">${esc(task.title)}</button></li>`).join('')}</ol><div class="arrow-actions"><button class="primary" data-action="approve-proposal" ${disabled}>Approve tasks</button><button class="secondary" data-action="retry-proposal" ${disabled}>Retry</button><button class="secondary" data-action="discard-proposal" ${disabled}>Discard</button></div></section>`:''}
   </div><p class="assistant-error" role="alert" id="assistant-error"></p>
@@ -324,13 +334,14 @@ async function sendAssistant(message,intent='chat'){
  if(assistantBusy)return;
  if(!message.trim())throw new Error('Enter a message or learning goal.');
  const targetId=current;
+ const planning={depth:assistantDepth,width:assistantWidth};
  assistantBusy=true;
  try{
   await flushEdits();
   assistantOpen=true;selected=null;assistantInput='';
   conversation.push({role:'user',text:message});
   conversation=conversation.slice(-40);rememberCamera();render();
-  const response=await post('/api/assistant',{boardId:targetId,message,intent,baseRevision:writer.committed.revision,history:conversation.slice(-9,-1)});
+  const response=await post('/api/assistant',{boardId:targetId,message,intent,baseRevision:writer.committed.revision,planning,history:conversation.slice(-17,-1)});
   if(response.action==='navigate'){
    if(current===targetId)await navigate(response.boardId);
   }else if(response.action==='propose'){
@@ -362,6 +373,19 @@ async function discardCurrentProposal(){
  notify('Draft discarded.');
 }
 function bindAssistant(){
+ if($('#assistant-depth'))$('#assistant-depth').onchange=event=>{
+  assistantDepth=event.target.value;localStorage.setItem('atlas-assistant-depth',assistantDepth);
+  $('#assistant-depth-hint').textContent=depthHints[assistantDepth];
+ };
+ const setWidth=value=>{
+  if(!Number.isInteger(value)||value<1||value>20){$('#assistant-width').value=assistantWidth;return;}
+  assistantWidth=value;localStorage.setItem('atlas-assistant-width',String(value));
+  $('#assistant-width').value=value;
+  $('#assistant-narrower').disabled=value<=1;$('#assistant-wider').disabled=value>=20;
+ };
+ if($('#assistant-width'))$('#assistant-width').onchange=event=>setWidth(Number(event.target.value));
+ if($('#assistant-narrower'))$('#assistant-narrower').onclick=()=>setWidth(assistantWidth-1);
+ if($('#assistant-wider'))$('#assistant-wider').onclick=()=>setWidth(assistantWidth+1);
  if($('#assistant-message')){
   $('#assistant-message').oninput=event=>assistantInput=event.target.value;
   $('#assistant-message').onkeydown=event=>{

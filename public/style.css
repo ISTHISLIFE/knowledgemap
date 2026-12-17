@@ -253,3 +253,14 @@ button:focus-visible,summary:focus-visible{outline:2px solid #d7c0dc;outline-off
 .complete-toggle input:disabled{cursor:not-allowed}
 @media(min-width:701px){.floating-breadcrumbs{top:80px;left:20px;max-width:calc(100% - 440px)}}
 @media(max-width:700px){.floating-menu .interaction-switch button{padding:8px 6px}.floating-menu{gap:1px}.interaction-switch{padding-left:4px;margin-left:0}}
+
+.assistant-planning{display:flex;align-items:flex-end;gap:12px;flex-shrink:0;padding-bottom:4px}
+.assistant-planning .field{flex:1;min-width:0;margin:0;font-size:12px}
+.assistant-planning select{font-size:12px;padding:8px;width:100%}
+.assistant-width{font-size:12px;flex-shrink:0}
+.assistant-width>div{display:flex;align-items:center;gap:3px;margin-top:6px}
+.assistant-width button{padding:7px 10px}
+.assistant-width input{width:48px;padding:7px 2px;text-align:center}
+@media(max-width:400px){.assistant-planning{flex-wrap:wrap}.assistant-planning .field{flex-basis:100%}}
+
+.assistant-planning-hint{font-size:12px;color:#bcaaba;margin:4px 0 12px;flex-shrink:0}

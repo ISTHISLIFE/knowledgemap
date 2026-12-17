@@ -76,13 +76,78 @@ test('proposal installs once at its base revision, and unrelated saves and impor
   assert.throws(()=>approveProposal(prepareSave(installed,0,{replace:true}),draft.id),/stale/);
 });
 
-test('model navigation requires a navigation request and proposals require draft intent and the selected board',async()=>{
+test('model navigation requires a navigation request and natural chat drafts stay on the selected board',async()=>{
   const {workspace,result}=setup();
   const chat={boardId:'linear',message:'A brief question',intent:'chat'};
   await assert.rejects(assistantResponse(workspace,chat,async()=>JSON.stringify({action:'navigate',boardId:'linear',message:'Jump'})),/outside/);
-  await assert.rejects(assistantResponse(workspace,chat,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'})),/outside/);
+  assert.equal((await assistantResponse(workspace,chat,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'}))).action,'propose');
   const generate={...chat,intent:'generate'};
   await assert.rejects(assistantResponse(workspace,generate,async()=>JSON.stringify({...result,action:'propose',boardId:workspace.rootRoadmapId,message:'Draft'})),/wrong subject/);
   const response=await assistantResponse(workspace,generate,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'}));
   assert.equal(response.proposal.baseRevision,workspace.revision);
+});
+
+
+test('draft requests may ask a clarifying question without changing existing tasks or drafts',async()=>{
+  const {workspace,makeId,result}=setup();
+  workspace.proposals=[createProposal(workspace,'linear','Original',result,makeId)];
+  const before=structuredClone(workspace);
+  const response=await assistantResponse(workspace,{boardId:'linear',message:'Teach me modelling',intent:'generate',planning:{depth:'detailed',width:10}},async(input,instructions)=>{
+    assert.deepEqual(JSON.parse(input).planning,{depth:'detailed',width:10});
+    assert.match(instructions,/clarification is allowed/);
+    return JSON.stringify({action:'reply',message:'Do you mean mathematical modelling or 3D modelling?'});
+  });
+  assert.equal(response.action,'reply');
+  assert.deepEqual(workspace,before);
+});
+
+test('answering a planning question can produce a draft from chat using the selected depth and width',async()=>{
+  const {workspace,result}=setup();
+  const history=[{role:'user',text:'Create a roadmap for modelling'},{role:'assistant',text:'Mathematical or 3D modelling?'}];
+  const response=await assistantResponse(workspace,{boardId:'linear',message:'Mathematical, for beginners',intent:'chat',history,planning:{depth:'overview',width:2}},async(input)=>{
+    const context=JSON.parse(input);
+    assert.deepEqual(context.recentConversation,history);
+    assert.equal(context.planning.depth,'overview');
+    return JSON.stringify({...result,action:'propose',boardId:'linear',message:'Here is a beginner path.'});
+  });
+  assert.equal(response.proposal.tasks.length,2);
+  assert.equal(response.proposal.tasks.every(task=>task.pending),true);
+});
+
+test('planning options reject invalid limits before calling the model',async()=>{
+  const {workspace}=setup();
+  for(const planning of [{depth:'unknown',width:6},{depth:'balanced',width:0},{depth:'detailed',width:21},{depth:'overview',width:2.5},'invalid']){
+    await assert.rejects(assistantResponse(workspace,{boardId:'linear',message:'Draft vectors',intent:'generate',planning},()=>{throw new Error('Unexpected model call');}),/topic depth/);
+  }
+});
+
+test('explicit width is enforced and invalid drafts cannot escape board validation',async()=>{
+  const {workspace,result}=setup();
+  const request={boardId:'linear',message:'Draft vectors',intent:'generate',planning:{depth:'balanced',width:3}};
+  await assert.rejects(assistantResponse(workspace,request,async()=>JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'})),/topic count/);
+  await assert.rejects(assistantResponse(workspace,{...request,planning:{depth:'detailed',width:2}},async()=>JSON.stringify({...result,action:'propose',boardId:workspace.rootRoadmapId,message:'Draft'})),/wrong subject/);
+});
+
+
+test('a count mismatch is repaired once and the corrected draft is fully validated',async()=>{
+  const {workspace,result}=setup();let calls=0;
+  const response=await assistantResponse(workspace,{boardId:'linear',message:'Draft vectors',intent:'generate',planning:{depth:'balanced',width:2}},async input=>{
+    calls++;
+    if(calls===1)return JSON.stringify({action:'propose',boardId:'linear',message:'Draft',tasks:[result.tasks[0]],edges:[]});
+    assert.match(JSON.parse(input).correction.message,/exactly 2 tasks/);
+    return JSON.stringify({...result,action:'propose',boardId:'linear',message:'Corrected draft'});
+  });
+  assert.equal(calls,2);assert.equal(response.proposal.tasks.length,2);
+});
+
+
+test('wrong subject repair uses the selected board and never installs the other draft',async()=>{
+  const {workspace,result}=setup();let calls=0;
+  const response=await assistantResponse(workspace,{boardId:'linear',message:'Draft vectors',intent:'chat'},async input=>{
+    calls++;
+    if(calls===1)return JSON.stringify({...result,action:'propose',boardId:workspace.rootRoadmapId,message:'Draft'});
+    assert.match(JSON.parse(input).correction.message,/boardId linear/);
+    return JSON.stringify({...result,action:'propose',boardId:'linear',message:'Draft'});
+  });
+  assert.equal(response.proposal.boardId,'linear');assert.equal(calls,2);
 });

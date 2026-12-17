@@ -27,7 +27,7 @@ Scroll over the canvas to zoom around the pointer (0.1%–1600%), drag empty spa
 
 **Learning** mode locks positions and arrows. **Edit** mode enables prerequisite editing and horizontal placement on a grid. Ready, blocked, in-progress and complete states explain the next available steps. Unfinished subject prerequisites block dependent tasks in both modes.
 
-Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. Settings contains the Quest/Cards view switch, Today and Habits. Task details include **Convert task to subject**, which preserves notes, resources, reflections and arrows while adding a child roadmap.
+Use **Add task**, **Add subject** and **Use chatbot** in the top-right toolbar. The assistant can ask brief clarifying questions and draft directly from a clear request or your answer. **Depth** selects broad concepts, balanced concepts and skills, or detailed learning steps. **Width** sets the draft topic count from 1 to 20 using the minus/plus buttons or number field. These preferences are remembered in this browser and apply to new drafts, refinements and retries. Proposed topics still need approval. Settings contains the Quest/Cards view switch, Today and Habits. Task details include **Convert task to subject**, which preserves notes, resources, reflections and arrows while adding a child roadmap.
 
 ## Learn in the separate tutor
 
