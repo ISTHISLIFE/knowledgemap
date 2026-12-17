@@ -73,3 +73,12 @@ npm run test:integration -- ../tutor
 ```
 
 The build writes the static app to `dist/`. The smoke test starts a disposable loopback server and tests against synthetic data. See [DEPLOYMENT.md](DEPLOYMENT.md) for cloud setup, integration checks, and current limits.
+
+
+To test planning with the configured shared AI provider (makes real model calls):
+
+```powershell
+node --env-file=.env scripts/planning-live.mjs
+```
+
+This uses a disposable roadmap server and workspace. It checks an ambiguous request followed by the learner's answer, all three depth settings at a fixed width of four, widths one and twenty, draft approval, and persistence across a process restart. Generated content is written to the ignored `data/planning-live-results.json` for reviewing depth differences. Add `--ui` to leave the disposable test server running for browser checks; send Enter to stop it and remove its temporary workspace. The normal `npm test` suite uses mocked AI and makes no provider calls.
