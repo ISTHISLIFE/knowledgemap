@@ -6,9 +6,10 @@ function embeddedTutor(title,url,onClose){
   const header=document.createElement('header');
   const heading=document.createElement('h2');heading.textContent=title||'Tutor';
   const back=document.createElement('button');back.textContent='← Back to roadmap';back.type='button';
+  const standalone=document.createElement('a');standalone.textContent='Open tutor in new tab';standalone.target='_blank';standalone.rel='noopener noreferrer';standalone.hidden=true;
   const frame=document.createElement('iframe');frame.title='Tutor lesson';frame.src=url;
   frame.referrerPolicy='no-referrer';
-  header.append(back,heading);dialog.append(header,frame);document.body.append(dialog);
+  header.append(back,heading,standalone);dialog.append(header,frame);document.body.append(dialog);
   const close=()=>dialog.close();
   const message=event=>{
     if(event.source===frame.contentWindow&&event.origin===location.origin&&event.data?.type==='atlas-tutor-close')close();
@@ -21,7 +22,7 @@ function embeddedTutor(title,url,onClose){
     onClose();
   },{once:true});
   dialog.showModal();back.focus();
-  return {opener:null,get closed(){return !dialog.isConnected;},location:{replace:next=>{frame.src=next;}}};
+  return {opener:null,get closed(){return !dialog.isConnected;},location:{replace:next=>{standalone.href=next;standalone.hidden=false;frame.src=next;}}};
 }
 
 // The loading page paints inside the roadmap while the lesson is prepared.

@@ -61,3 +61,16 @@ test('a provider that cannot return valid JSON fails the connection test',async 
   const provider=await fixture(t,async()=>Response.json({choices:[{message:{content:'not JSON'}}]}));
   await assert.rejects(()=>provider.test(draft),/required JSON/);
 });
+
+
+test('hosted AI supports independent compatible-provider environment settings',async()=>{
+ const {openAI}=await import('../src/ai.mjs');let request;
+ const generate=openAI({VERCEL:'1',OPENAI_API_KEY:'fake-env-key',OPENAI_MODEL:'test-model',OPENAI_API_BASE:'https://openrouter.ai/api/v1',OPENAI_API_PROTOCOL:'chat'},async(url,options)=>{
+  request={url,...options};return Response.json({choices:[{message:{content:'A lesson'}}]});
+ });
+ assert.equal(await generate('task','instructions'),'A lesson');
+ assert.equal(request.url,'https://openrouter.ai/api/v1/chat/completions');
+ assert.equal(request.headers.Authorization,'Bearer fake-env-key');
+ assert.equal(openAI({}),null);
+ assert.throws(()=>openAI({VERCEL:'1',OPENAI_API_KEY:'fake',OPENAI_MODEL:'test',OPENAI_API_BASE:'http://localhost:11434/v1'}));
+});

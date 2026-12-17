@@ -10,7 +10,9 @@ Use Node.js 22 or later. In Vercel, select the **Other** framework preset and th
 | `ATLAS_ORIGIN` | The exact application origin in Supabase mode, such as `https://atlas.example.com`, with no trailing slash. Set a separate exact origin for any preview environment you use. |
 | `SUPABASE_URL` | HTTPS project API origin, such as `https://PROJECT_REF.supabase.co`. Required in Supabase mode. |
 | `SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_…` key. Queries use the signed-in user's bearer token and database RLS. Keep service-role and secret keys out of Atlas configuration. |
-| `OPENAI_API_KEY` | Optional server-side credential for the Responses API. Set this together with `OPENAI_MODEL`. |
+| `OPENAI_API_KEY` | Optional server-side provider credential. Set together with `OPENAI_MODEL`. No local key files are deployed. |
+| `OPENAI_API_BASE` | Optional compatible provider root; defaults to `https://api.openai.com/v1`. OpenRouter uses `https://openrouter.ai/api/v1`. |
+| `OPENAI_API_PROTOCOL` | `responses` (default) or `chat` for compatible Chat Completions providers. |
 | `OPENAI_MODEL` | A Responses API model available to the account. Enable it together with the API key. |
 | `ATLAS_TUTOR_API_URL` | Optional trusted tutor API origin, without a trailing slash. Use HTTPS outside loopback. |
 | `ATLAS_TUTOR_URL` | Browser-facing tutor origin. Defaults to the API origin; local Vite uses `http://127.0.0.1:5173`. |
@@ -58,7 +60,7 @@ The local suite uses synthetic workspaces and fake provider responses. For a liv
 
 ## Operating limits
 
-The independent tutor connection is suitable for local/private single-user use. Atlas account scoping prevents accidental connection identity collisions, but the tutor browser API does not yet enforce ownership or authenticate browser launches. Do not expose that API as a public multi-user service. Tutor accounts, per-session authorization, and user-bound launch grants are required for the eventual public website. A shared server token alone does not provide browser authorization. API origins must be HTTPS in a hosted setup. Lesson generation must finish within the hosting platform's request duration; the adapter timeout is 120 seconds, while this repository's Vercel function limit is 60 seconds. A background launch-job contract is a future extension for longer lessons.
+The independent tutor connection is suitable for a private pilot. The tutor Vercel setup requires its own hosted Postgres and shared pilot login; follow its DEPLOYMENT.md. Pilot users share one tutor workspace. Atlas account scoping prevents accidental connection identity collisions, but the tutor has no per-user ownership isolation. Do not expose that API as a public multi-user service. Tutor accounts, per-session authorization, and user-bound launch grants are required for the eventual public website. A shared server token alone does not provide browser authorization. API origins must be HTTPS in a hosted setup. Lesson generation must finish within the hosting platform's request duration; the adapter timeout is 120 seconds, while this repository's Vercel function limit is 300 seconds. A background launch-job contract is a future extension for longer lessons.
 
 - One whole-workspace revision is saved at a time. Conflicting edits require reload and manual recovery. Draft approval uses the reviewed workspace revision, so later saves can require a fresh draft. Browser recovery is tab and account scoped. Export durable backups separately.
 - The local JSON repository supports one server process. Supabase mode uses one JSONB workspace per account and an atomic revision match. Workspace request bodies are limited to 2 MB. Larger workspaces need a storage and concurrency redesign.
@@ -67,3 +69,21 @@ The independent tutor connection is suitable for local/private single-user use. 
 - Live Vercel execution, Supabase Auth and RLS, and OpenAI responses require configured external accounts for integration checks.
 
 Provider setup references [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), and [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).
+
+
+## Two independent Vercel projects: private-pilot launch
+
+Import `knowledgemap` and `tutor` as separate Vercel projects. For this repository use **Other**, Node.js 22 or 24, root directory `.`, build `npm run build`, output `dist`. For tutor use **FastAPI**, Python 3.12, no output directory override; its repository builds both React and Python. Use the branch containing these deployment commits.
+
+1. Prepare the roadmap Supabase database/auth using the migration above. Set `ATLAS_STORAGE=supabase`, `ATLAS_ORIGIN`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in this Vercel project. Development login/local JSON files are deliberately unavailable on Vercel.
+2. Set this project's `OPENAI_API_KEY`, `OPENAI_MODEL`, and optional `OPENAI_API_BASE` / `OPENAI_API_PROTOCOL`. These remain independent of the tutor. For OpenRouter use its API root, `chat`, and the exact model ID. Re-enter the desired key in Vercel; local saved API files are excluded from deployment.
+3. Deploy the roadmap independently first: leave all three tutor integration variables unset. Verify sign-in, save, reload, AI draft, learning-level updates and sign-out/in persistence. Limit roadmap registrations to invited pilot users in Supabase Auth settings.
+4. Prepare and deploy the tutor using its `DEPLOYMENT.md`: hosted Postgres plus required `TUTOR_PILOT_PASSWORD`, and separate `TUTOR_API_*` settings. Pilot credentials protect one shared tutor workspace, not separate user accounts. Verify its standalone flow before connecting the two apps.
+5. Optionally connect the sites by adding the tutor HTTPS origin as both `ATLAS_TUTOR_API_URL` and `ATLAS_TUTOR_URL`, with a matching `TUTOR_INTEGRATION_TOKEN` in both projects. Set the roadmap HTTPS origin in the tutor's `TUTOR_FRAME_ANCESTORS`. Redeploy both projects after environment changes.
+6. Sign in at the standalone tutor first. If embedded authentication is blocked, **Open tutor in new tab** keeps the same session and shared progress. Vercel Deployment Protection is a separate platform gate: for protected previews use independent apps until trusted automation access is configured; the application bridge token does not bypass it.
+
+Hosted API settings are deployment-managed; `ATLAS_SHARED_AI=false` is only relevant to local mode. To use the same provider account on both hosted sites, set its credentials separately in each Vercel project. Never add API keys, connection strings, pilot passwords or local `.env` files to Git.
+
+Existing local roadmaps are not automatically uploaded: export a backup locally, then import it while signed in to the intended hosted Atlas account. For existing tutor sessions/progress, use the tutor's empty-database import procedure before its first hosted request. Keep preview and production databases separate.
+
+These files prepare deployments; they do not create Vercel projects, provision databases, publish the sites, or confirm live HTTPS behavior. Finish the post-deploy verification before sharing pilot access.

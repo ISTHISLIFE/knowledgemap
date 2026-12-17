@@ -11,6 +11,10 @@
     "smoke": "node scripts/smoke.mjs",
     "test:integration": "node scripts/integration-smoke.mjs"
   },
-  "engines": {"node": ">=22"},
-  "dependencies": {"@supabase/supabase-js": "^2.120.0"}
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
+  }
 }

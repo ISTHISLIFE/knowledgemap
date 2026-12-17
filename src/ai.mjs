@@ -1,26 +1,16 @@
+import {providerGenerator} from './provider.mjs';
 import {HttpError} from './http.mjs';
 
 export function openAI(env, fetcher = fetch) {
   if (!env.OPENAI_API_KEY || !env.OPENAI_MODEL) return null;
-  return async (input,instructions) => {
-    let response;
-    try {
-      response = await fetcher('https://api.openai.com/v1/responses',{
-        method:'POST',
-        headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
-        body:JSON.stringify({model:env.OPENAI_MODEL,input,instructions,store:false,max_output_tokens:4500}),
-        signal:AbortSignal.timeout(45_000),
-      });
-    } catch (error) {
-      throw new HttpError(error.name === 'TimeoutError' ? 504 : 502,'AI is temporarily unavailable. Try again.');
-    }
-    if (!response.ok) throw new HttpError(502,'AI could not complete the request. Check provider configuration and limits.');
-    const result = await response.json().catch(() => null);
-    const text = result?.output?.flatMap(item => item.content ?? [])
-      .filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
-    if (!text || result.status !== 'completed') throw new HttpError(502,'AI returned an incomplete reply. Try again.');
-    return text;
-  };
+  const protocol=env.OPENAI_API_PROTOCOL||'responses';
+  const baseUrl=(env.OPENAI_API_BASE||'https://api.openai.com/v1').replace(/\/+$/,'');
+  const url=new URL(baseUrl);
+  if(!['responses','chat'].includes(protocol)||url.username||url.password||url.search||url.hash||
+    !(url.protocol==='https:'||!env.VERCEL&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))){
+    throw new Error('Invalid deployment AI endpoint or API format.');
+  }
+  return providerGenerator({baseUrl,protocol,model:env.OPENAI_MODEL,apiKey:env.OPENAI_API_KEY,enabled:true,noKey:false},fetcher);
 }
 
 export const requireAI = generate => generate ?? (() => { throw new HttpError(503,'AI is unavailable. Configure the server AI settings.'); });

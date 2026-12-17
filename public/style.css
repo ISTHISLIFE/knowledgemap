@@ -269,3 +269,5 @@ button:focus-visible,summary:focus-visible{outline:2px solid #d7c0dc;outline-off
 #canvas-viewport :is(input,textarea,[contenteditable="true"]){user-select:text;-webkit-user-select:text}
 
 .node-learning-progress{min-width:0;max-width:155px;font-size:12px;padding:6px 8px}
+
+.embedded-tutor header>a{font-size:13px;white-space:nowrap;color:#d0d0e0;text-decoration:underline}
