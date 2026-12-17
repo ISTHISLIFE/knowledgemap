@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ensureTopicIdentities,setTopicProgress,linkNodeTopic,migrateWorkspace,removeNode,restoreLastNode} from '../public/model.js';
+import {ensureTopicIdentities,setTopicProgress,linkNodeTopic,migrateWorkspace,removeNode,restoreLastNode,nodeReadiness,completionResolver} from '../public/model.js';
 import {validateWorkspace,JsonRepository} from '../src/repository.mjs';
 import {seed} from '../src/seed.mjs';
 import {approveProposal,createProposal} from '../public/proposals.js';
@@ -70,4 +70,23 @@ test('linked subjects keep independent completion based on their own roadmaps',(
  const removed=validateWorkspace(removeNode(w,first.id));
  assert.equal(removed.topics.find(node=>node.id===copy.id).completed,false);
  assert.equal(removed.knowledgeTopics.find(record=>record.id===first.topicId).sourceNodeId,copy.id);
+});
+
+
+test('learning levels drive completion, linked progress and prerequisite unlocking',()=>{
+ const w=fixture(),first=w.topics.find(n=>n.id==='vectors'),dependent=w.topics.find(n=>n.id==='magnitude');
+ const board=w.roadmaps.find(b=>b.id==='linear'),copy=duplicate(w,first);
+ linkNodeTopic(w,copy.id,first.topicId);
+ const resolve=id=>w.topics.find(n=>n.id===id);
+ for(const [status,complete] of [['new',false],['learning',false],['confident',true],['mastered',true],['learning',false]]){
+  setTopicProgress(w,first.id,{status});
+  assert.equal(first.completed,complete);assert.equal(copy.completed,complete);
+  assert.equal(nodeReadiness(board,dependent,resolve,w).state==='blocked',!complete);
+  assert.equal(validateWorkspace(w).topics.find(n=>n.id===first.id).completed,complete);
+ }
+ for(const task of w.topics.filter(n=>n.type==='task'))setTopicProgress(w,task.id,{status:'confident'});
+ const subject=w.topics.find(n=>n.type==='subject');
+ assert.equal(completionResolver(w)(subject),true);
+ setTopicProgress(w,first.id,{status:'new'});
+ assert.equal(completionResolver(w)(subject),false);
 });

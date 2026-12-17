@@ -305,6 +305,7 @@ export function setTopicProgress(workspace,nodeId,changes){
  if(changes.status!==undefined&&!learningLevels.includes(changes.status))throw new Error('Invalid understanding level');
  if(changes.completed!==undefined&&typeof changes.completed!=='boolean')throw new Error('Invalid completion');
  for(const key of ['status','completed','reviewAt'])if(changes[key]!==undefined)record[key]=changes[key];
+ if(changes.status!==undefined)record.completed=['confident','mastered'].includes(changes.status);
  return ensureTopicIdentities(workspace);
 }
 export function linkNodeTopic(workspace,nodeId,topicId){
