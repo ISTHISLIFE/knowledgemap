@@ -1126,6 +1126,8 @@ function renderAuth(token=''){
  $('#app').innerHTML=`<main class="account-screen"><section class="account-card">
  <h1>Atlas</h1><h2>${token?'Confirm your email':'Open your workspace'}</h2>
  <p id="auth-message" role="status"></p>
+ <div class="arrow-actions">${['google','github'].map(provider=>`<button class="secondary" data-oauth="${provider}" ${(config.authProviders||[]).includes(provider)?'':'disabled'}>Continue with ${provider==='google'?'Google':'GitHub'}</button>`).join('')}</div>
+ ${(config.authProviders||[]).length<2?'<p class="muted">Social sign-in becomes available when configured by the site owner. You can use email below.</p>':''}
  ${token?'<p>Confirm this link to sign in, or use your email and password below.</p><button class="primary" id="confirm-email">Confirm email</button>':''}
  <form id="account-form"><label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
  <label class="field">Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
@@ -1136,6 +1138,7 @@ function renderAuth(token=''){
   buttons.forEach(button=>button.disabled=true);$('#auth-message').textContent='';
   try{
    const result=await changeAccount(body);
+   if(result.url){window.location.assign(result.url);return;}
    if(result.confirmationRequired){$('#auth-message').textContent='Check your email for a confirmation link.';return;}
    account=result.account;await loadWorkspace();
   }catch(error){
@@ -1150,6 +1153,7 @@ function renderAuth(token=''){
   form.elements.password.value='';
   authenticate({action,email:data.get('email').trim(),password});
  };
+ document.querySelectorAll('[data-oauth]').forEach(button=>button.onclick=()=>authenticate({action:'oauth',provider:button.dataset.oauth}));
  if(token)$('#confirm-email').onclick=()=>authenticate({action:'confirm',tokenHash:token});
 }
 

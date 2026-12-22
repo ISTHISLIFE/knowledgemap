@@ -17,6 +17,13 @@ export function supabaseClients({url, key}, factory = createClient) {
   return {
     auth: () => factory(url, key, options).auth,
     caller: accessToken => factory(url, key, {...options, accessToken:async () => accessToken}),
+    oauth: storage => factory(url,key,{auth:{...options.auth,persistSession:true,flowType:'pkce',storage,storageKey:'atlas-oauth'}}).auth,
+    providers: async () => {
+      const response=await fetch(url+'/auth/v1/settings',{headers:{apikey:key},signal:AbortSignal.timeout(10000)});
+      if(!response.ok)return [];
+      const settings=await response.json();
+      return ['google','github'].filter(name=>settings.external?.[name]===true);
+    },
   };
 }
 
@@ -52,7 +59,20 @@ function authUnavailable(error) {
   return new HttpError(502, 'Authentication is temporarily unavailable.');
 }
 
-export function cloudAuth(clients) {
+export function cloudAuth(clients, allowedEmails=[]) {
+  function allow(user) {
+    if(allowedEmails.length&&!allowedEmails.includes(String(user?.email||'').toLowerCase()))throw new HttpError(403,'This private pilot is limited to invited accounts.');
+  }
+  const verifierName=secure=>secure?'__Host-atlas-pkce':'atlas-pkce';
+  function verifierCookie(res,secure,value='') {
+    res.setHeader('Set-Cookie',`${verifierName(secure)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value?600:0}${secure?'; Secure':''}`);
+  }
+  function oauthClient(req,res,secure) {
+    const value=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(verifierName(secure)+'='))?.split('=')[1];
+    const memory=new Map();
+    if(value&&/^[A-Za-z0-9_-]{20,512}$/.test(value))memory.set('atlas-oauth-code-verifier',Buffer.from(value,'base64url').toString());
+    return clients.oauth({getItem:key=>memory.get(key)??null,setItem:(key,value)=>{memory.set(key,value);if(key==='atlas-oauth-code-verifier')verifierCookie(res,secure,Buffer.from(value).toString('base64url'));},removeItem:key=>memory.delete(key)});
+  }
   function checkAccount(req, user) {
     if (req.headers['x-atlas-account'] !== undefined && req.headers['x-atlas-account'] !== user.id) {
       throw new HttpError(409,'The signed-in account changed. Reload before continuing.');
@@ -81,6 +101,17 @@ export function cloudAuth(clients) {
 
   return {
     identify,
+    async providers(){try{return await clients.providers?.()??[];}catch{return [];}},
+    async callback(req,res,url) {
+      const secure=url.protocol==='https:';
+      const code=url.searchParams.get('code');
+      if(!code||code.length>2048||!req.headers.cookie?.includes(verifierName(secure)+'='))throw new HttpError(400,'This sign-in link expired. Start sign-in again.');
+      const result=await oauthClient(req,res,secure).exchangeCodeForSession(code);
+      if(result.error||!result.data?.session||!result.data.user)throw new HttpError(400,'Social sign-in failed. Please try again.');
+      allow(result.data.user);
+      sessionCookies(res,secure,result.data.session);
+      res.setHeader('Set-Cookie',[...res.getHeader('Set-Cookie'),`${verifierName(secure)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure?'; Secure':''}`]);
+    },
     async refresh(req, res, secure) {
       const {user,rotated} = await identify(req,secure,true);
       if (rotated) sessionCookies(res,secure,rotated);
@@ -89,6 +120,12 @@ export function cloudAuth(clients) {
     async change(req, res, url, body) {
       const secure = url.protocol === 'https:';
       const auth = clients.auth();
+      if(body.action==='oauth') {
+        if(!['google','github'].includes(body.provider)||!(await this.providers()).includes(body.provider))throw new HttpError(400,'This sign-in provider is not configured yet. Use email for now.');
+        const result=await oauthClient(req,res,secure).signInWithOAuth({provider:body.provider,options:{redirectTo:url.origin+'/api/auth',skipBrowserRedirect:true}});
+        if(result.error||!result.data?.url)throw new HttpError(502,'Unable to start social sign-in.');
+        return {url:result.data.url};
+      }
       if (body.action === 'sign-out') {
         try {
           const [access, refresh] = readTokens(req, secure);
@@ -118,7 +155,7 @@ export function cloudAuth(clients) {
           throw new HttpError(400, 'Enter an email address and a valid password.');
         }
         result = body.action === 'sign-up'
-          ? await auth.signUp({email, password, options:{emailRedirectTo:url.origin + '/api/auth'}})
+          ? await (clients.oauth?oauthClient(req,res,secure):auth).signUp({email, password, options:{emailRedirectTo:url.origin + '/api/auth'}})
           : await auth.signInWithPassword({email,password});
       }
       if (result.error) {
@@ -131,6 +168,7 @@ export function cloudAuth(clients) {
         if (body.action === 'sign-up') return {account:null, confirmationRequired:true};
         throw new HttpError(502, 'Authentication returned no session.');
       }
+      allow(result.data.user);
       sessionCookies(res, secure, result.data.session);
       return {account:publicAccount(result.data.user)};
     },

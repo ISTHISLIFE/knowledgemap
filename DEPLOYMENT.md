@@ -89,3 +89,7 @@ Existing local roadmaps are not automatically uploaded: export a backup locally,
 These files prepare deployments; they do not create Vercel projects, provision databases, publish the sites, or confirm live HTTPS behavior. Finish the post-deploy verification before sharing pilot access.
 
 For an invitation-only pilot, set `ATLAS_PILOT_EMAILS` to a comma-separated list of allowed account emails. The server rejects other registrations, sign-ins and authenticated API access even if a valid Supabase session exists. Provision the invited account in Supabase Auth before opening the pilot.
+
+## Personal accounts
+
+See [ACCOUNT_SETUP.md](ACCOUNT_SETUP.md) for Google, GitHub, email confirmation, and per-user database setup. Personal accounts replace the shared tutor Basic-auth pilot when `TUTOR_AUTH=supabase`.

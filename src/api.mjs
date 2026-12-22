@@ -50,7 +50,7 @@ async function tutor(workspace,body,generate) {
 export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider,devAuth,pilotEmails=[]}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   if(devAuth&&mode!=='local')throw new Error('Development accounts are only available in local mode.');
-  const auth = devAuth || clients && cloudAuth(clients);
+  const auth = devAuth || clients && cloudAuth(clients,pilotEmails);
   const publicUser=user=>devAuth?user:publicAccount(user);
   const connectTutor = createTutorIntegration(tutorIntegration,fetchTutor);
   return async (route,req,res) => {
@@ -64,12 +64,16 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       }
       const write = req.method !== 'GET';
       if (write) requestUrl(req,origins,true);
-      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:provider?(await provider.public()).configured:!!generate,tutorEnabled:!!connectTutor,storage:mode==='supabase'?'Supabase':'Local file',...(devAuth?{devAccount:true}:{})});
+      if (route === 'config') return sendJson(res,200,{mode,aiEnabled:provider?(await provider.public()).configured:!!generate,tutorEnabled:!!connectTutor,storage:mode==='supabase'?'Supabase':'Local file',...(devAuth?{devAccount:true}:auth?{authProviders:await auth.providers()}:{} )});
 
       if (route === 'auth') {
         if (!auth) throw new HttpError(404,'Account sign-in is unavailable in local mode.');
         if (req.method === 'GET') {
           if(devAuth)throw new HttpError(405,'Use POST to sign in.');
+          if(url.searchParams.has('code')) {
+            await auth.callback(req,res,url);
+            res.writeHead(303,{...securityHeaders,Location:'/'});return res.end();
+          }
           const hash = url.searchParams.get('token_hash');
           if (!/^[A-Za-z0-9_-]{20,256}$/.test(hash ?? '') || url.searchParams.get('type') !== 'email') {
             throw new HttpError(400,'Invalid email confirmation.');
@@ -112,7 +116,7 @@ export function createApi({mode,origins,repository,clients,generate = null,readB
       requireRevision(workspace,body);
       if (route === 'tutor-session') {
         if (!connectTutor) throw new HttpError(503,'Configure ATLAS_TUTOR_API_URL and TUTOR_INTEGRATION_TOKEN on the roadmap server to connect the tutor.');
-        return sendJson(res,200,await connectTutor(workspace,body,`${origins[0]}:${devAuth?'local':session?.user.id ?? 'local'}`));
+        return sendJson(res,200,await connectTutor(workspace,body,`${origins[0]}:${devAuth?'local':session?.user.id ?? 'local'}`,mode==='supabase'?session?.accessToken:undefined));
       }
       const result = await (route === 'assistant' ? assistantResponse(workspace,body,activeGenerate) : tutor(workspace,body,activeGenerate));
       return sendJson(res,200,result);
