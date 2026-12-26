@@ -26,7 +26,7 @@ export function appConfig(env, port) {
   if (!origin || origin.origin !== env.ATLAS_ORIGIN || !(origin.protocol === 'https:' || localHttp)) {
     throw new Error('Set ATLAS_ORIGIN to the exact application origin.');
   }
-  return {mode,origins:[origin.origin],supabase:supabaseConfig(env),tutorIntegration:tutorConfig(env),...(env.ATLAS_PILOT_EMAILS?{pilotEmails:env.ATLAS_PILOT_EMAILS.split(',').map(email=>email.trim().toLowerCase()).filter(Boolean)}:{})};
+  return {mode,origins:[origin.origin],supabase:supabaseConfig(env),devLogin:env.DEV_ACCOUNT_EMAIL&&env.DEV_ACCOUNT_PASSWORD?{email:env.DEV_ACCOUNT_EMAIL,password:env.DEV_ACCOUNT_PASSWORD}:undefined,tutorIntegration:tutorConfig(env),...(env.ATLAS_PILOT_EMAILS?{pilotEmails:env.ATLAS_PILOT_EMAILS.split(',').map(email=>email.trim().toLowerCase()).filter(Boolean)}:{})};
 }
 
 function requireRevision(workspace,body) {
@@ -47,10 +47,10 @@ async function tutor(workspace,body,generate) {
   return {answer};
 }
 
-export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider,devAuth,pilotEmails=[]}) {
+export function createApi({mode,origins,repository,clients,generate = null,readBody = readJson,tutorIntegration,fetchTutor = fetch,provider,devAuth,pilotEmails=[],devLogin}) {
   if (mode === 'supabase' && !clients || mode === 'local' && !repository) throw new Error('Workspace storage is unavailable.');
   if(devAuth&&mode!=='local')throw new Error('Development accounts are only available in local mode.');
-  const auth = devAuth || clients && cloudAuth(clients,pilotEmails);
+  const auth = devAuth || clients && cloudAuth(clients,pilotEmails,devLogin);
   const publicUser=user=>devAuth?user:publicAccount(user);
   const connectTutor = createTutorIntegration(tutorIntegration,fetchTutor);
   return async (route,req,res) => {

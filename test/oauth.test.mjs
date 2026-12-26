@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import {createClient} from '@supabase/supabase-js';
 import {cloudAuth,supabaseClients} from '../src/supabase.mjs';
 
+test('development alias uses a separate managed account and rejects incorrect passwords',async()=>{
+  let credentials;
+  const auth=cloudAuth({auth:()=>({signInWithPassword:async value=>{
+    credentials=value;return {data:{user:{id:'dev-user',email:'sandbox@example.com'},session:{access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600}}};
+  }})},[],{email:'sandbox@example.com',password:'strong-managed-password'});
+  const req={headers:{}},res={setHeader(){}},url=new URL('https://roadmap.example.com/api/auth');
+  await assert.rejects(()=>auth.change(req,res,url,{action:'sign-in',email:'dev',password:'wrong'}),error=>error.status===401);
+  const result=await auth.change(req,res,url,{action:'sign-in',email:'dev',password:'a'});
+  assert.deepEqual(credentials,{email:'sandbox@example.com',password:'strong-managed-password'});
+  assert.equal(result.account.id,'dev-user');
+  assert.equal(JSON.stringify(result).includes('strong-managed-password'),false);
+});
+
 test('social sign-in binds the provider exchange to a browser-only PKCE cookie',async()=>{
   let exchanged;
   const user={id:'5a1b8d16-0957-48cc-9124-60897c950613',email:'learner@example.com'};

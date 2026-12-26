@@ -45,7 +45,8 @@ export class DevAuth{
       if(value)await this.mutate(sessions=>sessions.filter(item=>item.hash!==hash(value)));
       cookie(res,null,url.protocol==='https:');return {account:null};
     }
-    if(body.action!=='dev-sign-in')throw new HttpError(400,'Use the development account to sign in.');
+    if(body.action==='sign-in'&&(body.email!=='dev'||body.password!=='a'))throw new HttpError(401,'Check your sign-in details.');
+    if(body.action!=='dev-sign-in'&&body.action!=='sign-in')throw new HttpError(400,'Use the development account to sign in.');
     const value=randomBytes(32).toString('base64url'),previous=token(req);
     await this.mutate(sessions=>[...sessions.filter(item=>!previous||item.hash!==hash(previous)),{hash:hash(value),expiresAt:this.now()+lifetime*1000}]);
     cookie(res,value,url.protocol==='https:');return {account};

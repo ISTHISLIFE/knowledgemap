@@ -62,6 +62,8 @@ test('forged, expired and rotated development cookies are rejected',async t=>{
 test('development login rejects cross-origin requests and unsupported identity actions',async t=>{
   const f=await fixture(t);
   assert.equal((await f.send('auth',{method:'POST',body:{action:'dev-sign-in'},headers:{origin:'https://elsewhere.invalid'}})).status,403);
-  assert.equal((await f.send('auth',{method:'POST',body:{action:'sign-in',email:'someone@example.com'}})).status,400);
+  assert.equal((await f.send('auth',{method:'POST',body:{action:'oauth',provider:'google'}})).status,400);
+  assert.equal((await f.send('auth',{method:'POST',body:{action:'sign-in',email:'dev',password:'wrong'}})).status,401);
+  assert.equal((await f.send('auth',{method:'POST',body:{action:'sign-in',email:'dev',password:'a'}})).status,200);
   assert.throws(()=>createApi({mode:'supabase',clients:{},origins:[origin],devAuth:{}}),/only available in local/);
 });

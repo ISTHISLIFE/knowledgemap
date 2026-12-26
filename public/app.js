@@ -1113,10 +1113,11 @@ function showRecovery(record,stale=false){
 
 function renderAuth(token=''){
  if(config.devAccount){
-  $('#app').innerHTML=`<main class="account-screen"><section class="account-card"><h1>Atlas</h1><h2>Sign in to your workspace</h2><p>Your roadmaps, notes and progress stay with your account.</p><button class="primary wide" id="dev-sign-in">Continue as Developer</button><p class="muted">Development account · for local testing</p><div class="arrow-actions"><button class="secondary" disabled>Google · coming later</button><button class="secondary" disabled>Email · coming later</button></div><p id="auth-message" role="status"></p></section></main>`;
-  $('#dev-sign-in').onclick=async event=>{
-   const button=event.currentTarget;button.disabled=true;$('#auth-message').textContent='Signing in…';
-   try{const result=await changeAccount({action:'dev-sign-in'});account=result.account;await loadWorkspace();}
+  $('#app').innerHTML=`<main class="account-screen"><section class="account-card"><h1>Atlas</h1><h2>Sign in to your workspace</h2><p>Your roadmaps, notes and progress stay with your account.</p><form id="dev-login-form"><label class="field">Username<input name="username" autocomplete="username" required></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label><button class="primary wide" id="dev-sign-in">Sign in</button></form><p class="muted">Development account · for local testing</p><div class="arrow-actions"><button class="secondary" disabled>Google · coming later</button><button class="secondary" disabled>Email · coming later</button></div><p id="auth-message" role="status"></p></section></main>`;
+  $('#dev-login-form').onsubmit=async event=>{
+   event.preventDefault();const data=new FormData(event.currentTarget);
+   const button=$('#dev-sign-in');button.disabled=true;$('#auth-message').textContent='Signing in…';
+   try{const result=await changeAccount({action:'sign-in',email:data.get('username'),password:data.get('password')});account=result.account;await loadWorkspace();}
    catch(error){if($('#auth-message'))$('#auth-message').textContent=error.message;else notify(error.message);}
    finally{button.disabled=false;}
   };
@@ -1129,7 +1130,7 @@ function renderAuth(token=''){
  <div class="arrow-actions">${['google','github'].map(provider=>`<button class="secondary" data-oauth="${provider}" ${(config.authProviders||[]).includes(provider)?'':'disabled'}>Continue with ${provider==='google'?'Google':'GitHub'}</button>`).join('')}</div>
  ${(config.authProviders||[]).length<2?'<p class="muted">Social sign-in becomes available when configured by the site owner. You can use email below.</p>':''}
  ${token?'<p>Confirm this link to sign in, or use your email and password below.</p><button class="primary" id="confirm-email">Confirm email</button>':''}
- <form id="account-form"><label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+ <form id="account-form"><label class="field">Email or username<input name="email" type="text" autocomplete="username" required maxlength="254"></label>
  <label class="field">Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
  <div class="arrow-actions"><button class="primary" name="action" value="sign-in">Sign in</button>
  <button class="secondary" name="action" value="sign-up">Create account</button></div></form></section></main>`;
